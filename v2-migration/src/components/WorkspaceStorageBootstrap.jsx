@@ -6,6 +6,7 @@ import { SUBSCRIPTION, validateLicenseHash, hasPaidAccess } from "@/lib/subscrip
 import { useAppStore } from "@/store/useDataStore";
 import { refreshPaymentAccess } from "@/lib/subscription/paymentClient";
 import { refreshAccount } from "@/lib/account/accountClient";
+import { retryPendingStarterSave } from "@/lib/subscription/starterSave";
 import { sweepCheckoutSnapshots } from "@/lib/subscription/checkoutSnapshot";
 
 // IndexedDB는 Zustand persist와 의도적으로 분리돼 있다. hydration이 끝난 뒤에만
@@ -25,7 +26,7 @@ export default function WorkspaceStorageBootstrap() {
       useAppStore.getState().setEntitlement(result.entitlement);
       try { if (result.entitlement) localStorage.setItem(SUBSCRIPTION.cacheKey, JSON.stringify(result.entitlement)); else localStorage.removeItem(SUBSCRIPTION.cacheKey); } catch {}
     };
-    const refreshAccountAccess = () => { if (!cancelled) refreshAccount().catch(() => {}); };
+    const refreshAccountAccess = () => { if (!cancelled) refreshAccount().then(retryPendingStarterSave).catch(() => {}); };
     refreshLicense().catch(() => {}).finally(refreshAccountAccess);
     const refreshTimer = setInterval(refreshAccountAccess, 240000);
     window.addEventListener("focus", refreshAccountAccess);

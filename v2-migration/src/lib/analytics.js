@@ -15,7 +15,7 @@ const ALLOWED_PARAMS = new Set([
   // 범주형(scope=site|analysis, state=오류 타입, section_id=digest)만 보낸다.
   "scope",
   "journey_entry", "visit_type",
-  "gate_reason", "trial_remaining_bucket",
+  "gate_reason",
   "count", "tool_ids",
   // 로그인 방식 — 열거형만 통과시킨다(loginTelemetry.LOGIN_METHODS).
   "method",
@@ -156,7 +156,6 @@ export function sanitizeProductEventParams(params = {}, name) {
   // 다운로드 결과·실패 사유는 열거형만 통과시킨다(downloadTelemetry).
   if (["result_download_attempted", "result_downloaded", "result_download_failed"].includes(name)
     && safe.state && !["free", "paid", "storage_full", "aborted", "too_large", "build_failed", "unknown"].includes(safe.state)) delete safe.state;
-  if (safe.trial_remaining_bucket && !["not_started", "expired", "under_3d", "3_7d"].includes(safe.trial_remaining_bucket)) delete safe.trial_remaining_bucket;
   if (Object.hasOwn(safe, "count") && (!Number.isSafeInteger(safe.count) || safe.count < 0)) delete safe.count;
   if (Object.hasOwn(safe, "tool_ids") && (typeof safe.tool_ids !== "string" || safe.tool_ids.length > 100
     || !safe.tool_ids.split(",").every(id => Object.hasOwn(ANALYSIS_TYPE_BY_TOOL, id)))) delete safe.tool_ids;

@@ -189,9 +189,15 @@ export default function DiagnosisWorkbench({ locale = "ko", initialExample = fal
   },[shared]);
   const revision = dataset?.revision ?? 0;
   const onData = useCallback((rows,meta,form) => {
-    const report = analyzeDiagnosis(rows,meta);
-    update({rows,report,meta,form,revision:revision+1});
-    trackDiagnosis(hasComparableTotals(report) ? "result_view" : "result_blocked",meta.source === "example" ? "demo" : "upload",locale);
+    const apply = () => {
+      const report = analyzeDiagnosis(rows,meta);
+      update({rows,report,meta,form,revision:revision+1});
+      trackDiagnosis(hasComparableTotals(report) ? "result_view" : "result_blocked",meta.source === "example" ? "demo" : "upload",locale);
+    };
+    // 플래너의 실행 화면은 열린 프로젝트의 결정과 새 파일을 잇는다 — 첫 무료 저장 뒤
+    // Pro 없이 올린 새 파일은 관문이 먼저 묻는다(§5.1.3). 예시는 묻지 않는다.
+    if (meta.source === "example") apply();
+    else useAppStore.getState().admitProjectImport(apply);
   }, [locale, update, revision]);
   const onReset = useCallback(() => { onEdit?.(); update(null); },[update,onEdit]);
   const track = (step) => trackDiagnosis(step,dataset.meta.source === "example" ? "demo" : "upload",locale);

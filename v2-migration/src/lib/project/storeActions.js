@@ -4,12 +4,30 @@ import { createProjectRecord, initializeProjects, listProjects, readProject, upd
 import { DEFAULT_PROJECT_ID } from "./projectLimits";
 import { canCreateProject, hasPaidAccess } from "@/lib/subscription/entitlement";
 import { confirmProjectExit } from "./reviewDraftGuard";
+import { projectContinuationLocked, UNLINKED_PROJECT_ID } from "./continuation";
 
 export function projectStoreActions(set, get, emptyData) {
   return {
     activeProjectId: DEFAULT_PROJECT_ID, projects: [], projectsReady: false, projectSwitching: false,
     projectSwitchCancelled: false, projectError: null, entitlement: null, upgradeReason: null,
     setEntitlement: entitlement => set({ entitlement }),
+    // 저장된 프로젝트에 Pro 없이 새 파일이 들어오면 적용을 미루고 관문을 연다(§5.1.3).
+    // `apply`는 관문이 "분석만 하기"로 닫힐 때 프로젝트를 떼어 낸 뒤 다시 부른다.
+    continuationGate: null,
+    admitProjectImport: apply => {
+      if (!projectContinuationLocked(get())) { apply(); return true; }
+      set({ continuationGate: { apply } });
+      return false;
+    },
+    resolveContinuationGate: choice => {
+      const pending = get().continuationGate;
+      set({ continuationGate: null });
+      if (choice !== "unlinked" || !pending || get().projectSwitching) return false;
+      // 기록은 지우지 않는다 — 활성 프로젝트를 바꾸는 한 번의 set이라 자동 저장 구독도 건너뛴다.
+      set({ ...emptyData(), activeProjectId: UNLINKED_PROJECT_ID, decisionRecords: [], decisionSessionRecordIds: new Set() });
+      pending.apply();
+      return true;
+    },
     restoreProjectConfiguration: async project => {
       if (!project || get().activeProjectId !== project.id) return;
       set({ eventMarkers: sanitizeEventMarkers(project.eventMarkers) });

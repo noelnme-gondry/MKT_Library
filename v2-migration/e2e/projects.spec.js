@@ -75,8 +75,8 @@ for (const locale of ["ko", "en"]) {
     await confirmReviewDialog(page, en);
     await expect(page.locator(".projects-page").getByRole("status")).toContainText(en ? "Could not complete" : "작업을 완료하지 못했습니다");
     expect((await readStored(page)).files[0].text).toBe(initial.files[0].text);
-    // After expiry, any project creation is gated; existing data remains accessible.
-    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, account: { id: "review-test", email: "review@example.com", trialStartedAt: "2026-01-01" }, entitlement: null } }));
+    // Without Pro (first free save used), any project creation is gated; existing data remains accessible.
+    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, account: { id: "review-test", email: "review@example.com", starterAvailable: false }, entitlement: null } }));
     await page.reload();
     await page.getByRole("textbox", { name: en ? "New project name" : "새 프로젝트 이름" }).fill("Second project");
     await page.getByRole("button", { name: en ? "Create project" : "프로젝트 만들기", exact: true }).click();

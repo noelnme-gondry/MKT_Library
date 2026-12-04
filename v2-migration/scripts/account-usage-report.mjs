@@ -22,6 +22,7 @@ try {
     SELECT
       count(*)::int AS accounts,
       count(*) FILTER (WHERE a.trial_started_at IS NOT NULL)::int AS trials_started,
+      count(*) FILTER (WHERE a.starter_used_at IS NOT NULL)::int AS first_free_saves,
       count(*) FILTER (WHERE gop_paid_until(a.id, 'live', NOW()) > NOW())::int AS paid_now,
       count(*) FILTER (WHERE a.service_reminders)::int AS reminder_consented,
       count(*) FILTER (WHERE a.created_at > NOW() - INTERVAL '30 days')::int AS new_30d
@@ -41,11 +42,11 @@ try {
 
   if (showEmails) {
     const detail = await client.query(`
-      SELECT a.email, a.locale, a.created_at, a.trial_started_at,
+      SELECT a.email, a.locale, a.created_at, a.trial_started_at, a.starter_used_at,
         gop_paid_until(a.id, 'live', NOW()) AS paid_until,
         count(m.id)::int AS memos, max(m.updated_at) AS last_memo_at
       FROM gop_accounts a LEFT JOIN gop_decision_memos m ON m.account_id = a.id
-      GROUP BY a.id, a.email, a.locale, a.created_at, a.trial_started_at
+      GROUP BY a.id, a.email, a.locale, a.created_at, a.trial_started_at, a.starter_used_at
       ORDER BY memos DESC, a.created_at DESC`);
     console.log("# 계정별 상세 (--emails)");
     console.table(detail.rows);

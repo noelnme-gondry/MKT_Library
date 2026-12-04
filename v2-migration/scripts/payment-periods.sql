@@ -10,6 +10,12 @@ ALTER TABLE gop_accounts ADD COLUMN IF NOT EXISTS password_hash text;
 -- (see emailLogin), and adding one here would fail the startup migration on live data.
 ALTER TABLE gop_accounts ALTER COLUMN google_sub DROP NOT NULL;
 
+-- First free save (2026-12-04, replaces the 7-day trial): one per account, recorded on server time
+-- after the local save completes. Accounts with trial_started_at count as already used.
+ALTER TABLE gop_accounts ADD COLUMN IF NOT EXISTS starter_used_at timestamptz;
+
+-- The trial seed below is kept on purpose: a purchase made during a trial was scheduled to start
+-- when that trial ended, and this seed keeps it reachable now that the trial no longer grants access.
 -- Reach only contiguous paid periods (or an active trial), never a refunded gap.
 CREATE OR REPLACE FUNCTION gop_paid_until(owner_id uuid, payment_mode text, at_time timestamptz)
 RETURNS timestamptz LANGUAGE sql STABLE AS $$

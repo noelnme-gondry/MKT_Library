@@ -55,7 +55,7 @@ export default function OperationsPlanSaveDialog({ brief, plan, forecast, metric
           <label className="operations-action-form__wide">{tr("메모 (선택)", "Note (optional)")}<textarea value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
         </div>
         <p><strong>{tr("예상과 실제 비교", "Compare expected and actual")} {due}</strong> · {tr(`같은 캠페인·통화·성과 기준으로 실행일부터 ${days}일 전체 데이터가 필요합니다.`, `Needs complete data for ${days} days from execution, with the same campaigns, currency and outcome basis.`)}</p>
-        {isDemo && <p role="status">{tr("데모에서는 계획을 미리 봅니다. 내 데이터의 계획 저장은 로그인과 Pro(7일 체험 포함)가 필요합니다.", "Preview the plan in the demo. Saving plans for your own data requires sign-in and Pro, including the 7-day trial.")}</p>}
+        {isDemo && <p role="status">{tr("데모에서는 계획을 미리 봅니다. 내 데이터의 계획 저장에는 로그인이 필요하며, 첫 저장 1회는 무료이고 그 다음부터는 Pro가 필요합니다.", "Preview the plan in the demo. Saving plans for your own data requires sign-in; your first save is free and later saves need Pro.")}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="operations-loop__buttons"><button className="btn primary" type="submit" disabled={isDemo}>{tr("프로젝트에 저장", "Save to project")}</button><button className="btn ghost" type="button" onClick={onClose}>{tr("닫기", "Close")}</button></div>
       </form>

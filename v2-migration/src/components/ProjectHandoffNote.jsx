@@ -64,7 +64,7 @@ export default function ProjectHandoffNote({ toolId, locale = "ko" }) {
           ? <button type="button" className="btn primary" onClick={go}>{t.open}</button>
           : <button type="button" className="btn primary" onClick={() => setGateOpen(true)}>{t.cta}</button>}
       </div>
-      <ProjectCreateGate locale={locale} open={gateOpen} onClose={() => setGateOpen(false)} onReady={() => { setGateOpen(false); go(); }} />
+      <ProjectCreateGate locale={locale} starter open={gateOpen} onClose={() => setGateOpen(false)} onReady={() => { setGateOpen(false); go(); }} />
     </section>
   );
 }

@@ -39,7 +39,7 @@ export default function OperationsWeeklyReview({ candidates, selected, onSelect,
       <p className="operations-review-question">{choice.prefill.reviewQuestion}</p>
       {isDemo ? <div className="operations-review-demo" role="status">
         <strong>{tr("데모에서는 검토 계획을 미리 봅니다", "Previewing the review plan in the demo")}</strong>
-        <p>{tr("예시 결과는 저장되지 않습니다. 내 파일의 결정 저장은 로그인과 Pro(7일 체험 포함)가 필요하며, 분석은 무료입니다.", "Sample results are not saved. Saving your own decisions requires sign-in and Pro, including the 7-day trial. Analysis is free.")}</p>
+        <p>{tr("예시 결과는 저장되지 않습니다. 내 파일의 결정 저장에는 로그인이 필요하고, 첫 저장 1회는 무료이며 그 다음부터는 Pro입니다. 분석은 무료입니다.", "Sample results are not saved. Saving your own decisions requires sign-in; your first save is free and later saves need Pro. Analysis is free.")}</p>
       </div> : <DecisionReview key={choice.id} toolId={OPERATIONS_TOOL_ID} locale={locale}
         sourcePath={OPERATIONS_PATH} analyticsPlacement="operations_weekly_review"
         decisionPrefill={choice.prefill} decisionPrefillKey={JSON.stringify(choice.prefill)} allowAutomaticComparison={choice.automatic}

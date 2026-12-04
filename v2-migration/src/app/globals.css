@@ -6150,6 +6150,8 @@ body.is-sidebar-collapsed .app { grid-template-columns: minmax(0, 1fr); }
 .project-gate p { margin: 0 0 10px; color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
 .project-gate__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .project-gate__actions > * { flex: 1 1 auto; justify-content: center; text-align: center; }
+/* 선택지가 셋이면 2+1로 접히지 않게 한 줄씩 쌓는다 — 주 행동이 위, 같은 폭(이어 보기 관문). */
+.project-gate__actions--stack { flex-direction: column; }
 .wr-screen__cta { margin: 14px 0 0; }
 .decision-review__guardrails { margin: 0; padding: 0; border: 0; }
 .decision-review__guardrails > legend { padding: 0; margin: 0 0 4px; color: var(--text-muted); font: 600 var(--fs-xs) var(--font-sans); letter-spacing: .04em; }

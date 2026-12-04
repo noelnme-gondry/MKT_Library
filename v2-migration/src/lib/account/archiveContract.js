@@ -1,41 +1,19 @@
 import { DECISION_REVIEW_SAFE_FIELDS, sanitizeDecisionReviewRecord } from "@/lib/decisionReview";
 import { SUBSCRIPTION } from "@/lib/subscription/entitlement";
 /* ============================================================
- * 무료 체험 기간 — 계정당 한 번, `trial_started_at`이 비어 있을 때만 시작된다.
+ * 첫 무료 저장 — Google 계정당 1회, 기한 없음 (2026-12-04, 7일 체험 대체).
  *
- * 2026-09-21부터 7일이며 **시작 시점과 무관하게 모든 계정에 같은 길이**를
- * 적용한다(소급 포함). 한때 기준일 이전 체험만 14일로 두는 분기가 있었으나
- * 운영 결정으로 없앴다 — 길이가 계정마다 갈리면 화면·메일·결제 기산일이
- * 각각 다른 날짜를 말하게 되고, 그 차이를 설명할 자리가 제품에 없다.
+ * 체험은 "기간 동안 모든 Pro"였고 첫 무료 저장은 "한 번의 저장"이다. 그래서
+ * 이 값은 계정 권한(`accountEntitlement`)에 섞이지 않는다 — 섞으면 그 시간 동안
+ * 다음 CSV·결정 수정까지 열려 "그 다음 행동은 유료"라는 계약이 무너진다.
+ * 클라이언트는 이 플래그를 보고 그 저장 하나에만 쓰기 권한을 잠깐 만들고,
+ * 기기 저장이 끝난 뒤 `/api/account/starter`로 소진을 기록한다.
  *
- * 이 값은 JS와 SQL 양쪽이 쓴다. 숫자를 SQL에 다시 적지 말고 `trialUntilSql()`을
- * 부를 것 — 같은 것을 두 곳에서 계산하면 반드시 갈린다(§7). 실제로 고치기 전
- * `INTERVAL '14 days'`가 결제 시작일 계산과 만료 알림 두 곳에 각각 박혀 있어서,
- * JS 상수만 바꿨다면 화면은 7일인데 메일과 결제 기산일은 14일로 남았을 것이다.
- * `trialPolicySingleSource.test.js`가 소스에서 파생해 막는다.
+ * 체험을 이미 시작한 계정(`trial_started_at`)은 쓴 것으로 본다. 체험 시작이
+ * 곧 첫 프로젝트 생성이었기 때문이다(product-ssot §5.1.3).
  * ============================================================ */
-export const PRO_TRIAL_DAYS = 7;
-export const PRO_TRIAL_MS = PRO_TRIAL_DAYS * 86400000;
-
-/** 그 체험에 적용되는 밀리초 길이. 지금은 전 계정 공통이다. */
-export function trialMsFor() {
-  return PRO_TRIAL_MS;
-}
-
-/**
- * 위 정책과 같은 판정을 하는 SQL 식. `alias`는 gop_accounts의 별칭이다.
- * 반환값은 "이 계정의 체험이 끝나는 시각".
- */
-export function trialUntilSql(alias = "") {
-  return `(${alias ? `${alias}.` : ""}trial_started_at+INTERVAL '${PRO_TRIAL_DAYS} days')`;
-}
-
-// 남은 기간 구간 — GA에 원본 날짜를 싣지 않기 위한 범주형이다.
-// 길이가 7일 하나뿐이라 3~7일이 상한 구간이다.
-export function trialRemainingBucket(start, now = Date.now()) {
-  if (!start) return "not_started";
-  const days = (Date.parse(start) + PRO_TRIAL_MS - now) / 86400000;
-  return days <= 0 ? "expired" : days < 3 ? "under_3d" : "3_7d";
+export function starterSaveAvailable(account) {
+  return Boolean(account) && !account.starter_used_at && !account.trial_started_at;
 }
 // Raw inputs, continuity snapshots and local matching scope never enter account memos.
 const LOCAL_ONLY = new Set(["datasetSnapshot", "comparisonScope"]);
@@ -55,9 +33,8 @@ export function archiveMemo(record) {
   }
   return memo;
 }
+// 구매한 이용기간만 권한이 된다. 7일 체험은 2026-12-04에 폐지했다(진행 중 체험 포함).
 export function accountEntitlement(account, now = Date.now()) {
-  const paidUntil = new Date(account?.paid_until || "").getTime();
-  const trialUntil = new Date(account?.trial_started_at || "").getTime() + PRO_TRIAL_MS;
-  const expiresAt = Math.max(Number.isFinite(paidUntil) ? paidUntil : 0, Number.isFinite(trialUntil) ? trialUntil : 0);
-  return expiresAt > now ? { plan: "paid", account: true, trial: !(paidUntil > now), expiresAt, verifiedAt: now, offlineUntil: Math.min(expiresAt, now + SUBSCRIPTION.graceMs) } : null;
+  const expiresAt = new Date(account?.paid_until || "").getTime();
+  return Number.isFinite(expiresAt) && expiresAt > now ? { plan: "paid", account: true, expiresAt, verifiedAt: now, offlineUntil: Math.min(expiresAt, now + SUBSCRIPTION.graceMs) } : null;
 }

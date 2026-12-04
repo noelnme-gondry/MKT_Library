@@ -22,7 +22,7 @@ describe("PNG context from the result card", () => {
       const id = button.getAttribute("aria-describedby");
       const description = document.getElementById(id);
       expect(description).not.toBeNull();
-      expect(description.textContent).toBe(locale === "en" ? "Purchased pass required · excludes trial" : "구매 이용권 필요 · 체험 제외");
+      expect(description.textContent).toBe(locale === "en" ? "Purchased pass required" : "구매 이용권 필요");
       return id;
     });
     expect(new Set(descriptions).size).toBe(2);

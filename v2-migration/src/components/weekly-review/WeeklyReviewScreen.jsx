@@ -427,7 +427,7 @@ function ProjectWeeklyReview({ locale, projectId, embedded, sample }) {
               </>
               : <p role="status">{locale === "en" ? "Loading this device's saved workspace…" : "이 기기의 저장된 작업을 확인하고 있습니다…"}</p>}
         </section>
-        <ProjectCreateGate locale={locale} open={gateOpen} onClose={() => setGateOpen(false)} onReady={() => { setGatePassed(true); setGateOpen(false); }} />
+        <ProjectCreateGate locale={locale} starter open={gateOpen} onClose={() => setGateOpen(false)} onReady={() => { setGatePassed(true); setGateOpen(false); }} />
         <ReviewLoop locale={locale} hasResult={false} />
         <DecisionHistoryList locale={locale} records={decisionRecords} isSample={isSampleData} />
       </article>

@@ -73,7 +73,7 @@ describe("LandingPage render smoke", () => {
     // 구 trustBadges + privacy 두 줄이 같은 내용을 반복하던 것을 한 줄로 통합.
     expect(document.querySelectorAll(".dc-hero__trust")).toHaveLength(0);
     expect(document.querySelector(".dc-hero__assurance")?.textContent).toContain("가입 없이 무료 분석");
-    expect(document.querySelector(".home-service-terms")?.textContent).toContain("7일 체험에는 포함되지 않습니다.");
+    expect(document.querySelector(".home-service-terms")?.textContent).toContain("첫 무료 저장에는 포함되지 않습니다.");
     expect(document.querySelector('.home-entry__no-file a[href="/calculator"]')).toBeTruthy();
     expect(document.querySelector('.home-entry__no-file a[href="/diagnose"]')).toBeTruthy();
     expect(document.querySelectorAll('.home-result-preview [role="tab"]')).toHaveLength(4);
@@ -357,7 +357,7 @@ describe("LandingPage render smoke", () => {
     expect(container.querySelector(".home-planner-entry a.primary").getAttribute("href")).toBe("/en/tools/operations-planner?example=1");
     expect(container.querySelector('.dc-loop a[href="/en/weekly-review"]')).toBeTruthy();
     expect(container.textContent).toContain("Decisions and follow-up reviews");
-    expect(container.querySelector(".home-service-terms").textContent).toContain("They are not included in the 7-day trial.");
+    expect(container.querySelector(".home-service-terms").textContent).toContain("They are not part of the first free save.");
   });
   it.each(["ko", "en"])("covers every published analysis through the seven situations, each once (%s)", (locale) => {
     const { container } = render(<LandingPage locale={locale} />);

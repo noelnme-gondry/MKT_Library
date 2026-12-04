@@ -258,7 +258,7 @@ describe("ResultActionCard decision-first hierarchy", () => {
     const preview = view.container.querySelector(".decision-review-preview");
     expect(preview).toBeTruthy();
     expect(preview.textContent).toContain("예시 결과는 저장되지 않습니다");
-    expect(preview.textContent).toContain("Pro(7일 체험 포함)");
+    expect(preview.textContent).toContain("첫 리뷰 저장 1회는 무료이고 그 다음부터는 Pro입니다");
     expect(preview.querySelector('a[href="/start"]')).toBeTruthy();
     expect(preview.querySelector("form, input, textarea")).toBeNull();
   });

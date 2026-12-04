@@ -10,13 +10,15 @@ describe("growth funnel GA4 export parser", () => {
       { event_name: "weekly_decision_saved", event_count: 2, source: "weekly_review" },
       { event_name: "weekly_report_saved", event_count: 1, source: "weekly_review" },
       { event_name: "subscription_gate_viewed", event_count: 5 },
+      { event_name: "first_free_save_used", event_count: 4 },
+      { event_name: "project_continuation_gate_viewed", event_count: 3 },
       { event_name: "begin_checkout", event_count: 2 },
       { event_name: "checkout_started", event_count: 2 },
       { event_name: "purchase", event_count: 1 },
     ]));
     expect(report.stages.find(stage => stage.id === "completed").count).toBe(4);
     expect(report.weeklyStages.map(stage => stage.count)).toEqual([3, 2, 1]);
-    expect(report.commerceStages.map(stage => stage.count)).toEqual([5, 0, 2, 1]);
+    expect(report.commerceStages.map(stage => stage.count)).toEqual([5, 0, 4, 3, 2, 1]);
     expect(report.commerceStages.at(-1).rateFromPrevious).toBe(0.5);
     expect(report.weeklyStages.every(stage => stage.rateFromPrevious === null)).toBe(true);
   });

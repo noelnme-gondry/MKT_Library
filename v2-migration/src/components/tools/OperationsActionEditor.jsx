@@ -51,7 +51,7 @@ export default function OperationsActionEditor({ seed, record, groups, metric, c
         </div>
         <p><strong>{tr("다음 검토", "Next review")} {due}</strong> · {tr("동일 대상·통화·성과 기준, 전후 기간 전체를 포함하는 데이터 필요", "Same target, currency and outcome basis; data must cover both full periods")}</p>
         {draft.kind.startsWith("creative") && <p className="operations-chart__caption">{tr("소재 추가·교체·종료에 따른 단가 변화는 예측하지 않습니다.", "Unit-cost changes from adding, replacing or removing creatives are not predicted.")}</p>}
-        {isDemo && <p role="status">{tr("데모에서는 계획을 미리 봅니다. 내 데이터의 액션 저장은 로그인과 Pro(7일 체험 포함)가 필요합니다.", "Preview the plan in the demo. Saving actions for your own data requires sign-in and Pro, including the 7-day trial.")}</p>}
+        {isDemo && <p role="status">{tr("데모에서는 계획을 미리 봅니다. 내 데이터의 액션 저장에는 로그인이 필요하며, 첫 저장 1회는 무료이고 그 다음부터는 Pro가 필요합니다.", "Preview the plan in the demo. Saving actions for your own data requires sign-in; your first save is free and later saves need Pro.")}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="operations-loop__buttons"><button className="btn primary" type="submit" disabled={isDemo || !draft.target}>{tr("액션 저장", "Save action")}</button><button className="btn ghost" type="button" onClick={close}>{tr("닫기", "Close")}</button></div>
       </form>

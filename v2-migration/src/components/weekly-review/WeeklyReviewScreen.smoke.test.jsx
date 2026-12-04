@@ -95,11 +95,11 @@ describe("WeeklyReviewScreen", () => {
     expect(screen.queryByText(/이번 주 결론/)).toBeNull();
   });
 
-  it("새 프로젝트 만들기는 Pro 관문을 먼저 연다", () => {
-    // 관문을 지나야 업로드가 시작된다 — 여기가 14일 체험을 켜는 유일한 자리다.
+  it("새 프로젝트 만들기는 로그인 관문을 먼저 연다", () => {
+    // 관문을 지나야 업로드가 시작된다. 첫 프로젝트는 첫 리뷰 저장에서 무료로 만들어진다(§5.1.3).
     render(<WeeklyReviewScreen />);
     fireEvent.click(screen.getByRole("button", { name: "새 프로젝트 만들기" }));
-    expect(screen.getByText("프로젝트는 Pro 기능입니다")).toBeTruthy();
+    expect(screen.getByText("프로젝트는 로그인 후 이용합니다")).toBeTruthy();
   });
 
   it("프로젝트 목표를 다른 KPI 단위로 재사용하지 않는다", () => {

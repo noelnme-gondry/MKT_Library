@@ -12,8 +12,7 @@ import { serializeDecisionReviewIcs } from "@/lib/decisionReview";
 import { downloadCalendar } from "@/utils/download";
 import { trackProductEvent } from "@/lib/analytics";
 import { TOOL_GROUP } from "@/lib/toolGroups";
-import ProjectCreateGate from "./ProjectCreateGate";
-import { PRO_TRIAL_DAYS } from "@/lib/account/archiveContract";
+import { consumeStarterSave, grantStarterWrite, starterSaveOffered } from "@/lib/subscription/starterSave";
 
 /**
  * 저장 실패 안내.
@@ -27,8 +26,8 @@ import { PRO_TRIAL_DAYS } from "@/lib/account/archiveContract";
 export function saveFailureMessage(code, en) {
   if (["PROJECT_LIMIT", "PRO_REQUIRED"].includes(code)) {
     return en
-      ? "Saving projects and reviews requires active Pro, including a trial. Your draft is unchanged."
-      : `프로젝트·리뷰 저장에는 유효한 Pro가 필요합니다. ${PRO_TRIAL_DAYS}일 체험도 포함되며, 작성 내용은 그대로 있습니다.`;
+      ? "Your first review save is free once per account. Later saves and new projects require active Pro. Your draft is unchanged."
+      : "첫 리뷰 저장은 계정당 1회 무료입니다. 그 다음 저장과 새 프로젝트에는 유효한 Pro가 필요합니다. 작성 내용은 그대로 있습니다.";
   }
   if (code === "LOGIN_REQUIRED") {
     return en
@@ -95,21 +94,28 @@ export default function ReviewSaveDialog({ locale = "ko", record, records, repor
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [saved, setSaved] = useState(null);
-  const [trialGateOpen, setTrialGateOpen] = useState(false);
   const needsName = !target || !projects.find(item => item.id === target)?.name?.trim();
+  // 첫 무료 저장은 새 기록을 첫 프로젝트에 저장할 때만 쓴다(기존 기록 수정 = onConfirm은 Pro).
+  const starterOffer = !onConfirm && starterSaveOffered(session, projects);
+  const canWrite = hasPaidAccess(entitlement || session?.entitlement) || starterOffer;
   const save = async () => {
     if (busy) return;
     setBusy(true); setMessage("");
     let committed = null;
+    let starter = null;
+    let accountId = null;
     try {
       const verified = await refreshAccount();
       setSession(verified);
       if (!verified.account) throw new Error("LOGIN_REQUIRED");
-      const access = verified.entitlement || useAppStore.getState().entitlement;
-      if (!hasPaidAccess(access)) throw new Error("PRO_REQUIRED");
+      accountId = verified.account.id;
+      let access = verified.entitlement || useAppStore.getState().entitlement;
+      const useStarter = !hasPaidAccess(access) && !onConfirm && !target && starterSaveOffered(verified, useAppStore.getState().projects);
+      if (!hasPaidAccess(access) && !useStarter) throw new Error("PRO_REQUIRED");
       if (useAppStore.getState().activeProjectId !== sourceId) throw new Error("SAVE_CONTEXT_CHANGED");
       if (!useAppStore.getState().decisionPersistenceEnabled) throw new Error("STORAGE_DISABLED");
       if (onConfirm) { await onConfirm(); onClose(); return; }
+      if (useStarter) { starter = grantStarterWrite(); access = starter.entitlement; }
       const result = await saveProjectReview({ projectId: target, name, record: draftRecord, records: draftRecords, report, entitlement: access,
         initialDecisions: useAppStore.getState().decisionRecords,
         shouldSave: () => hasPaidAccess(useAppStore.getState().entitlement || verified.entitlement) && useAppStore.getState().decisionPersistenceEnabled && useAppStore.getState().activeProjectId === sourceId });
@@ -117,7 +123,7 @@ export default function ReviewSaveDialog({ locale = "ko", record, records, repor
       // Count the committed write, regardless of later list refresh/file/callback failures.
       trackProductEvent("project_review_saved", {
         ...(result.record?.toolId ? { tool_id: result.record.toolId } : {}),
-        state: target ? "existing_project" : "new_project",
+        state: starter ? "first_free_save" : target ? "existing_project" : "new_project",
         result_state: result.record ? (report ? "review_report" : "review") : "report",
         locale,
       });
@@ -126,7 +132,7 @@ export default function ReviewSaveDialog({ locale = "ko", record, records, repor
         useAppStore.setState({ decisionRecords: result.project.decisions, decisionSessionRecordIds: new Set([...state.decisionSessionRecordIds, ...result.records.map(item => item.id)]) });
       }
       await useAppStore.getState().refreshProjects();
-      // Files uploaded before the trial were memory-only. Persist only the source
+      // Files uploaded before saving were memory-only. Persist only the source
       // project's active group after explicit local saving, never into another project.
       const state = useAppStore.getState();
       const group = state.activeDataGroup;
@@ -146,12 +152,19 @@ export default function ReviewSaveDialog({ locale = "ko", record, records, repor
         ...((draftRecord || draftRecords?.[0])?.toolId ? { tool_id: (draftRecord || draftRecords[0]).toolId } : {}),
         state: saveFailureState(error.message), locale,
       });
-    } finally { setBusy(false); }
+    } finally {
+      // 쓰기 권한은 이 저장 하나에만 쓴다. 기기에 실제로 기록됐을 때만 소진을 적는다.
+      if (starter) {
+        starter.release();
+        if (committed) {
+          trackProductEvent("first_free_save_used", { locale });
+          setSession(current => current?.account ? { ...current, account: { ...current.account, starterAvailable: false } } : current);
+          await consumeStarterSave(accountId);
+        }
+      }
+      setBusy(false);
+    }
   };
-  if (trialGateOpen) return <ProjectCreateGate locale={locale} open onClose={() => setTrialGateOpen(false)} onReady={async () => {
-    setSession(await refreshAccount());
-    setTrialGateOpen(false);
-  }} />;
   return <ModalDialog open returnFocusRef={returnFocusRef} onClose={() => { if (!busy) onClose(); }} ariaLabel={onConfirm ? (en ? "Save to My projects" : "내 프로젝트에 저장") : (en ? "Make it my next marketing project" : "다음 마케팅 프로젝트로 만들기")} overlayClassName="review-save-overlay" panelClassName="review-save-dialog" closeOnEscape={!busy} closeOnBackdrop={!busy}>
     <button type="button" className="review-save-dialog__close btn ghost" disabled={busy} onClick={onClose} aria-label={en ? "Close save dialog" : "저장 창 닫기"}>×</button>
     <h2>{saved ? (en ? "Saved to My projects" : "내 프로젝트에 저장했습니다") : onConfirm ? (en ? "Save to My projects" : "내 프로젝트에 저장") : (en ? "Make it my next marketing project" : "다음 마케팅 프로젝트로 만들기")}</h2>
@@ -172,23 +185,25 @@ export default function ReviewSaveDialog({ locale = "ko", record, records, repor
       {saved.record && <ProjectReviewLink projectId={saved.project.id} locale={locale} onNavigate={onClose} />}
       <Link className="btn" href={`${en ? "/en" : ""}/weekly-review#project-management`}>{en ? "Open my projects" : "내 프로젝트 열기"}</Link>
     </> : <>
-      <p>{en ? "Save this review in your project on this device. Sign-in and active Pro (including the trial) are required. Account memo storage is a separate, optional step." : "이 기기의 프로젝트에 리뷰를 저장합니다. 로그인과 유효한 Pro(체험 포함)가 필요하며, 계정 메모 보관은 저장 후 따로 선택합니다."}</p>
+      <p>{en ? "Save this review in your project on this device. Sign-in is required. Your first review save is free once per account; later saves need Pro. Account memo storage is a separate, optional step." : "이 기기의 프로젝트에 리뷰를 저장합니다. 로그인이 필요하며, 첫 리뷰 저장은 계정당 1회 무료이고 그 다음부터는 Pro가 필요합니다. 계정 메모 보관은 저장 후 따로 선택합니다."}</p>
       <AccountArchive profile compact locale={locale} onSession={setSession} />
-      {session?.account && !hasPaidAccess(entitlement || session.entitlement) && <section className="review-next-visit">
-        <h3>{en ? "Keep your work with Pro" : "Pro로 기록을 이어가세요"}</h3>
-        {!session.account.trialStartedAt ? <>
-          <p>{en ? `Create a project to start your ${PRO_TRIAL_DAYS}-day Pro trial, with no automatic payment.` : `프로젝트를 만들면 ${PRO_TRIAL_DAYS}일 Pro 체험이 시작되며 자동 결제되지 않습니다.`}</p>
-          <button type="button" className="btn" onClick={() => setTrialGateOpen(true)}>{en ? "Start project trial" : "프로젝트 체험 시작"}</button>
-        </> : <p>{en ? "Your trial has ended. Renew Pro to save or update projects and reviews. Existing records remain readable and exportable." : "체험이 종료되었습니다. 프로젝트·리뷰를 저장하거나 수정하려면 Pro 이용권이 필요합니다. 기존 기록은 계속 읽고 내보낼 수 있습니다."}</p>}
-        <Link className="btn" href={en ? "/en/subscription" : "/subscription"}>{en ? "View Pro plans" : "Pro 이용권 보기"}</Link>
-      </section>}
+      {session?.account && !hasPaidAccess(entitlement || session.entitlement) && (starterOffer
+        ? <section className="review-next-visit">
+          <h3>{en ? "This first save is free" : "이번 첫 저장은 무료입니다"}</h3>
+          <p>{en ? "Your first review save, which creates your first project, is free once per Google account. To add the next period's CSV to this project or to add and update records later, you will need Pro." : "첫 프로젝트를 만드는 첫 리뷰 저장은 Google 계정당 1회 무료입니다. 다음 기간 CSV를 이 프로젝트에 넣어 이어 보거나 기록을 추가·수정하려면 그때 Pro가 필요합니다."}</p>
+        </section>
+        : <section className="review-next-visit">
+          <h3>{en ? "Keep your work with Pro" : "Pro로 기록을 이어가세요"}</h3>
+          <p>{en ? "This account has used its first free save. Saving or updating projects and reviews now requires Pro. Existing records remain readable and exportable." : "이 계정은 첫 무료 저장을 사용했습니다. 프로젝트·리뷰를 새로 저장하거나 수정하려면 Pro 이용권이 필요합니다. 기존 기록은 계속 읽고 내보낼 수 있습니다."}</p>
+          <Link className="btn" href={en ? "/en/subscription" : "/subscription"}>{en ? "View Pro plans" : "Pro 이용권 보기"}</Link>
+        </section>)}
       {!onConfirm && <>
         <label>{en ? "Save to project" : "저장할 프로젝트"}<select value={target} onChange={event => setTarget(event.target.value)} disabled={busy}>{projects.map(item => <option key={item.id} value={item.id}>{item.name || (en ? "Existing project" : "기존 프로젝트")}</option>)}<option value="">{en ? "New project" : "새 프로젝트"}</option></select></label>
         {needsName && <label>{en ? "Project name" : "프로젝트 이름"}<input value={name} onChange={event => setName(event.target.value)} maxLength={120} placeholder={en ? "Client or app name" : "고객 또는 앱 이름"} disabled={busy} /></label>}
         {target && target !== activeId && <p>{en ? "Only this record is saved to the selected project. Its CSV and analysis setup are not moved." : "선택한 프로젝트에는 이 기록만 저장합니다. CSV·분석 설정은 옮기지 않습니다."}</p>}
       </>}
       {!persistence && <label><input type="checkbox" checked={false} onChange={() => useAppStore.getState().setDecisionPersistenceEnabled(true)} />{en ? "Enable device storage to keep this review (90 days since last use)." : "이 기기에 리뷰 보관하기 (마지막 사용 후 90일)"}</label>}
-      <button className="btn primary" disabled={busy || !session?.account || !hasPaidAccess(entitlement || session?.entitlement) || !persistence || (!onConfirm && needsName && !name.trim())} onClick={save}>{busy ? (en ? "Saving…" : "저장 중…") : !target && !onConfirm ? (en ? "Create project and save" : "프로젝트 만들고 저장") : (en ? "Save to My projects" : "내 프로젝트에 저장")}</button>
+      <button className="btn primary" disabled={busy || !session?.account || !canWrite || !persistence || (!onConfirm && needsName && !name.trim())} onClick={save}>{busy ? (en ? "Saving…" : "저장 중…") : starterOffer ? (en ? "Create project and save free" : "프로젝트 만들고 무료로 저장") : !target && !onConfirm ? (en ? "Create project and save" : "프로젝트 만들고 저장") : (en ? "Save to My projects" : "내 프로젝트에 저장")}</button>
       {message && <p role="alert">{message} <Link href={en ? "/en/subscription" : "/subscription"}>{en ? "Plans" : "요금제"}</Link></p>}
     </>}
     <button className="btn" disabled={busy} onClick={onClose}>{saved ? (en ? "Done" : "닫기") : (en ? "Cancel" : "취소")}</button>

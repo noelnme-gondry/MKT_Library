@@ -85,9 +85,9 @@ export default function FigurePngButton({ target, fileName, locale = "ko", title
   return <span className="figure-png-download">
     <Tooltip.Provider delayDuration={180}><Tooltip.Root>
       <Tooltip.Trigger asChild><button type="button" className="btn secondary figure-png-button" aria-label={tr(locale, "PNG 받기", "Download PNG")} aria-describedby={conditionId} onClick={download}><Download size={14} aria-hidden="true" />PNG</button></Tooltip.Trigger>
-      <Tooltip.Portal><Tooltip.Content className="figure-png-button__condition" sideOffset={6} collisionPadding={16}>{tr(locale, "구매 이용권 필요 · 체험 제외", "Purchased pass required · excludes trial")}</Tooltip.Content></Tooltip.Portal>
+      <Tooltip.Portal><Tooltip.Content className="figure-png-button__condition" sideOffset={6} collisionPadding={16}>{tr(locale, "구매 이용권 필요", "Purchased pass required")}</Tooltip.Content></Tooltip.Portal>
     </Tooltip.Root></Tooltip.Provider>
-    <span id={conditionId} className="sr-only">{tr(locale, "구매 이용권 필요 · 체험 제외", "Purchased pass required · excludes trial")}</span>
+    <span id={conditionId} className="sr-only">{tr(locale, "구매 이용권 필요", "Purchased pass required")}</span>
     {failed && <span className="figure-png-button__error" role="alert">{tr(locale, "이 브라우저에서는 그림을 이미지로 만들지 못했습니다. 화면 캡처를 이용해 주세요.", "This browser could not turn the figure into an image. Please use a screenshot instead.")}</span>}
   </span>;
 }
