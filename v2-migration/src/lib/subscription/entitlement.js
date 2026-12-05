@@ -2,13 +2,15 @@ export const SUBSCRIPTION = Object.freeze({ monthlyKrw: 5900, freeProjects: 0, g
 export function hasPaidAccess(entitlement, now = Date.now()) {
   return entitlement?.plan === "paid" && Number(entitlement.expiresAt) > now && Number(entitlement.offlineUntil) > now;
 }
-// Account trials retain their other Pro features, but analysis downloads require a purchase.
+// The first free save writes once to this device; analysis downloads require a purchase.
+// `trial` stays excluded for entitlements cached before the trial was retired (2026-12-04).
 export function hasPurchasedAccess(entitlement, now = Date.now()) {
-  return hasPaidAccess(entitlement, now) && entitlement.trial !== true
+  return hasPaidAccess(entitlement, now) && entitlement.trial !== true && entitlement.starter !== true
     && (entitlement.payment === true || entitlement.account === true);
 }
+// The first free save only ever creates the first project (product-ssot §5.1.3).
 export function canCreateProject(count, entitlement, now = Date.now()) {
-  return count >= 0 && hasPaidAccess(entitlement, now);
+  return count >= 0 && hasPaidAccess(entitlement, now) && (entitlement.starter !== true || count === 0);
 }
 export function resolveLicenseResult(previous, result, now = Date.now()) {
   if (result === null) return hasPaidAccess(previous, now) ? { ...previous, offline: true } : null;

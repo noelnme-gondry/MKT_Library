@@ -1,6 +1,7 @@
 "use client";
 import ModalDialog from "./ds/ModalDialog";
 import ProjectCreateGate from "./ProjectCreateGate";
+import { starterSaveOffered } from "@/lib/subscription/starterSave";
 import { refreshAccount } from "@/lib/account/accountClient";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -82,7 +83,10 @@ export default function ProjectsPage({ locale = "ko", embedded = false, onReview
   const create = () => run(async () => {
     const session = await refreshAccount();
     if (!hasPaidAccess(useAppStore.getState().entitlement)) {
-      if (session.account?.trialStartedAt) return upgrade("project_limit");
+      // 첫 프로젝트는 빈 채로 만들지 않고 첫 리뷰 저장에서 무료로 만든다(계정당 1회).
+      // 빈 프로젝트로 무료 저장을 써 버리면 정작 저장할 결과가 생겼을 때 막힌다.
+      if (starterSaveOffered(session, useAppStore.getState().projects)) { setMessage(en ? "Your first project is created free when you save your first analysis result. Run an analysis, then choose “Create project and save free”." : "첫 프로젝트는 분석 결과를 처음 저장할 때 무료로 만들어집니다. 분석을 실행한 뒤 ‘프로젝트 만들고 무료로 저장’을 누르세요."); return; }
+      if (session.account) return upgrade("project_limit");
       setCreateGateOpen(true); return;
     }
     if (!name.trim()) { setMessage(en ? "Enter a project name." : "프로젝트 이름을 입력해 주세요."); return; }

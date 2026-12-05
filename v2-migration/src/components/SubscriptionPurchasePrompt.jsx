@@ -2,11 +2,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import ModalDialog from "@/components/ds/ModalDialog";
-import SubscriptionTrialOffer from "./SubscriptionTrialOffer";
+import SubscriptionFirstSaveOffer from "./SubscriptionFirstSaveOffer";
 import { useAppStore } from "@/store/useDataStore";
 import { SUBSCRIPTION } from "@/lib/subscription/entitlement";
 import { trackProductEvent } from "@/lib/analytics";
-import { PRO_TRIAL_DAYS } from "@/lib/account/archiveContract";
 
 export default function SubscriptionPurchasePrompt() {
   const prompt = useAppStore(state => state.purchasePrompt);
@@ -24,11 +23,11 @@ export default function SubscriptionPurchasePrompt() {
     <button className="btn ghost purchase-dialog-close" type="button" onClick={close}>{en ? "Close" : "닫기"}</button>
     <h2>{en ? "Reports you can use and edit" : "회의에 바로 가져갈 분석 보고서"}</h2>
     <p>{en ? "Keep the conclusion, supporting evidence, and next actions together." : "결론과 근거, 다음 행동을 한 번에 정리해 가져가세요."}</p>
-    <p>{en ? `Analysis downloads require an active purchased pass. Sign-in and the ${PRO_TRIAL_DAYS}-day trial do not unlock downloads.` : `분석자료 다운로드는 유효한 구매 이용권이 필요합니다. 로그인·${PRO_TRIAL_DAYS}일 체험만으로는 다운로드할 수 없습니다.`}</p>
+    <p>{en ? "Analysis downloads require an active purchased pass. Sign-in and the first free save do not unlock downloads." : "분석자료 다운로드는 유효한 구매 이용권이 필요합니다. 로그인·첫 무료 저장만으로는 다운로드할 수 없습니다."}</p>
     {prompt?.format === "png" && <p><strong>PNG</strong> — {en ? "Download this figure as an image with its title, analysis period and available interpretation notes." : "지금 보고 있는 그림을 제목·분석 기간·확인 가능한 해석 주의사항과 함께 이미지로 받습니다."}</p>}
     <ul><li><strong>Word</strong> — {en ? "Meeting-ready conclusions, evidence tables, charts and limitations" : "회의용 결론·근거 표·차트·해석 한계"}</li><li><strong>Excel</strong> — {en ? "Source rows, mappings, calculation sheets and editable charts" : "원본·매핑·계산 시트·편집 가능한 차트"}</li></ul>
     <p>{en ? `KRW ${SUBSCRIPTION.monthlyKrw.toLocaleString("en-US")} for one month. No automatic renewal.` : `1개월 ${SUBSCRIPTION.monthlyKrw.toLocaleString("ko-KR")}원 · 자동 갱신 없음`}</p>
-    <SubscriptionTrialOffer locale={en ? "en" : "ko"} onNavigate={close} />
+    <SubscriptionFirstSaveOffer locale={en ? "en" : "ko"} onNavigate={close} />
     {availability === "unavailable" && <p role="status">{en ? "Purchases are currently unavailable. You can continue your analysis or contact support." : "지금은 구매할 수 없습니다. 분석은 계속할 수 있으며 구매 관련 사항은 고객센터로 문의해 주세요."}</p>}
     {availability !== "unavailable" && <p><Link href={en ? "/en/subscription#report-preview-title" : "/subscription#report-preview-title"} onClick={() => { trackProductEvent("purchase_prompt_sample_opened", { tool_id: prompt?.toolId, locale: en ? "en" : "ko", placement: "purchase_prompt", download_type: prompt?.format }); close(); }}>{en ? "Download a free sample report first" : "무료 샘플 보고서 먼저 받아 보기"}</Link></p>}
     <Link className="btn primary" href={availability === "unavailable" ? (en ? "/en/subscription#report-preview-title" : "/subscription#report-preview-title") : (en ? "/en/subscription#purchase" : "/subscription#purchase")} onClick={close}>{availability === "unavailable" ? (en ? "View free sample reports" : "무료 샘플 보고서 보기") : (en ? "Continue to Pro checkout" : "Pro 구매로 계속")}</Link>

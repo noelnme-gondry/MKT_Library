@@ -19,7 +19,10 @@ const WEEKLY_STAGES = [
 ];
 const COMMERCE_STAGES = [
   { id: "gate", events: ["subscription_gate_viewed"] },
+  // 7일 체험은 2026-12-04에 폐지됐다. 그 전 내보내기의 기록을 읽으려고 남긴다.
   { id: "trial", events: ["trial_started"] },
+  { id: "firstSave", events: ["first_free_save_used"] },
+  { id: "continuation", events: ["project_continuation_gate_viewed"] },
   { id: "checkout", events: ["begin_checkout"] },
   { id: "purchased", events: ["purchase"] },
 ];
@@ -135,7 +138,7 @@ export function buildGrowthFunnel(parsed) {
     mode: parsed.mode,
     stages,
     weeklyStages: countStages(WEEKLY_STAGES, includedEvents),
-    // Trial is optional. Only checkout → purchase has a meaningful adjacent ratio.
+    // The free first save is optional. Only checkout → purchase has a meaningful adjacent ratio.
     commerceStages: countStages(COMMERCE_STAGES, includedEvents, true).map(stage => ({ ...stage, rateFromPrevious: stage.id === "purchased" ? stage.rateFromPrevious : null })),
     dateRange: dateValues.length ? { start: dateValues[0], end: dateValues.at(-1) } : null,
     sourceBreakdown: [...sourceCounts.entries()].map(([source, count]) => ({ source, count })).sort((a, b) => b.count - a.count || a.source.localeCompare(b.source)),

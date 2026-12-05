@@ -9,6 +9,7 @@ import { getToolSearchContent } from "@/lib/toolSearchContent";
 import { COMPARE_SLUGS, getComparePage } from "@/lib/compareContent";
 import LegacyPillGroupA11y from "@/components/ds/LegacyPillGroupA11y";
 import SubscriptionPurchasePrompt from "@/components/SubscriptionPurchasePrompt";
+import ProjectContinuationGate from "@/components/ProjectContinuationGate";
 // 워크스페이스 목적지 이름은 사이드바·헤더·푸터와 같은 SSOT에서 받는다.
 import { workspaceNavItem } from "@/lib/workspaceNav";
 
@@ -206,6 +207,7 @@ export default function GlobalModals({ locale = "ko" }) {
 
   return <>
     <SubscriptionPurchasePrompt />
+    <ProjectContinuationGate locale={locale} />
     <LegacyPillGroupA11y />
     <div id="toast-container" className="toast-container" role="status" aria-live="polite"></div>
     <div id="cmdk" className="cmdk-overlay" hidden={!isCmdkOpen} onMouseDown={(event) => { if (event.target === event.currentTarget) setCmdkOpen(false); }}>

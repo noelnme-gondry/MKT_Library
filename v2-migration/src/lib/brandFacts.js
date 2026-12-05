@@ -37,13 +37,13 @@ export const BRAND = {
 export const BRAND_FACTS = [
   {
     id: "price",
-    ko: { claim: "모든 분석 도구가 무료입니다.", detail: "분석 도구는 무료입니다. 프로젝트·리뷰와 결정 기록 저장·보고서 다운로드·브랜딩은 5,900원 1개월 이용권으로 제공합니다. 자동 갱신은 없습니다." },
-    en: { claim: "Every analysis tool is free.", detail: "Analysis tools are free. Projects, saved reviews and decisions, report downloads and branding are included in a KRW 5,900 one-month pass without automatic renewal." },
+    ko: { claim: "모든 분석 도구가 무료입니다.", detail: "분석 도구는 무료이고 첫 리뷰 저장 1회도 무료입니다. 그 다음 저장·다음 CSV로 이어 보기·보고서 다운로드·브랜딩은 5,900원 1개월 이용권으로 제공합니다. 자동 갱신은 없습니다." },
+    en: { claim: "Every analysis tool is free.", detail: "Analysis tools are free, and so is your first review save. Later saves, continuing with the next CSV, report downloads and branding are included in a KRW 5,900 one-month pass without automatic renewal." },
   },
   {
     id: "account",
-    ko: { claim: "분석은 가입이나 로그인 없이 시작합니다.", detail: "계정 없이 CSV를 분석할 수 있습니다. 리뷰·결정 기록 저장은 로그인과 유효한 Pro가 필요합니다." },
-    en: { claim: "Start analyzing without signup or login.", detail: "Analyze CSVs without an account. Saving reviews and decisions requires sign-in and active Pro." },
+    ko: { claim: "분석은 가입이나 로그인 없이 시작합니다.", detail: "계정 없이 CSV를 분석할 수 있습니다. 리뷰·결정 기록 저장은 로그인이 필요하며, 첫 저장 1회 뒤에는 유효한 Pro가 필요합니다." },
+    en: { claim: "Start analyzing without signup or login.", detail: "Analyze CSVs without an account. Saving reviews and decisions requires sign-in; after the first free save it also requires active Pro." },
   },
   {
     id: "privacy",

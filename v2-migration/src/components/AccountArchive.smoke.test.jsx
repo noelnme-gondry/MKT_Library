@@ -10,8 +10,8 @@ describe("account archive consent and re-entry", () => {
   beforeEach(() => {
     useAppStore.setState({ ...useAppStore.getInitialState(), decisionPersistenceEnabled: false });
     vi.clearAllMocks();
-    mocks.refresh.mockResolvedValue({ enabled: true, account: { id: "owner", email: "owner@example.com", trialStartedAt: null }, mailEnabled: false, entitlement: null });
-    mocks.request.mockImplementation(async path => path === "memos" ? { memos: [], trialStarted: true } : {});
+    mocks.refresh.mockResolvedValue({ enabled: true, account: { id: "owner", email: "owner@example.com", starterAvailable: true }, mailEnabled: false, entitlement: null });
+    mocks.request.mockImplementation(async path => path === "memos" ? { memos: [] } : {});
   });
   afterEach(cleanup);
   it.each(["ko", "en"])("offers one explicit reminder enrollment alongside the selected memo (%s)", async locale => {
@@ -55,14 +55,14 @@ describe("account archive consent and re-entry", () => {
   });
   it("refreshes every archive after a successful account mutation", async () => {
     render(<><AccountArchive record={{ id: "decision_1", action: "Review budget" }} /><AccountArchive profile /></>);
-    await waitFor(() => expect(screen.getAllByText(/첫 프로젝트 생성 시 체험 시작/)).toHaveLength(2));
-    mocks.refresh.mockResolvedValue({ enabled: true, account: { id: "owner", email: "owner@example.com", trialStartedAt: Date.now() }, entitlement: { expiresAt: Date.now() + 14 * 86400000 }, mailEnabled: false });
+    await waitFor(() => expect(screen.getAllByText("첫 리뷰 저장 무료")).toHaveLength(2));
+    mocks.refresh.mockResolvedValue({ enabled: true, account: { id: "owner", email: "owner@example.com", starterAvailable: false }, entitlement: { expiresAt: Date.now() + 30 * 86400000 }, mailEnabled: false });
     // The real client emits only for mutations; reads must not emit recursively.
-    mocks.request.mockImplementation(async (path, options) => { if (options?.method === "POST") window.dispatchEvent(new Event("gop-account-changed")); return { trialStarted: true, memos: [] }; });
+    mocks.request.mockImplementation(async (path, options) => { if (options?.method === "POST") window.dispatchEvent(new Event("gop-account-changed")); return { memos: [] }; });
     fireEvent.click(screen.getByLabelText("선택한 메모를 계정에 보관합니다."));
     fireEvent.click(screen.getByRole("button", { name: "결정 메모 계정에 저장" }));
     await waitFor(() => expect(screen.getAllByText("Pro 만료")).toHaveLength(2));
-    expect(screen.queryByText(/첫 프로젝트 생성 시 체험 시작/)).toBeNull();
+    expect(screen.queryByText("첫 리뷰 저장 무료")).toBeNull();
   });
   it.each(["ko", "en"])("only sends the selected memo after consent, never source rows (%s)", async locale => {
     const en = locale === "en";
@@ -94,7 +94,7 @@ describe("account archive consent and re-entry", () => {
     await screen.findByText(/owner@example.com/);
     expect(screen.queryByRole("button", { name: locale === "en" ? "Link the purchased pass on this device" : "이 기기의 구매 이용권 연결" })).toBeNull();
   });
-  it.each(["ko", "en"])("distinguishes a missing purchased pass from an expired trial (%s)", async locale => {
+  it.each(["ko", "en"])("says a purchased pass is missing, not that access ended (%s)", async locale => {
     useAppStore.setState({ entitlement: { plan: "paid", payment: true, expiresAt: Date.now() + 86400000 } });
     mocks.request.mockRejectedValue(new Error("NO_PURCHASE"));
     render(<AccountArchive locale={locale} profile />);

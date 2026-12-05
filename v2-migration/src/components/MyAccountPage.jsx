@@ -25,13 +25,12 @@ const COPY = {
     email: "이메일",
     planHead: "이용권",
     plan: "구독 상태",
-    planTrial: "Pro 체험 중",
     planPaid: "Pro 이용권 사용 중",
-    planTrialEnded: "체험 종료",
+    planStarter: "무료 · 첫 리뷰 저장 1회 남음",
+    planStarterUsed: "무료 · 첫 무료 저장 사용함",
     planNone: "이용권 없음",
     start: "이용 시작",
     end: "이용 종료",
-    trialStart: "체험 시작",
     unknown: "—",
     projectHead: "프로젝트",
     projectCount: "프로젝트 개수",
@@ -50,13 +49,12 @@ const COPY = {
     email: "Email",
     planHead: "Pass",
     plan: "Subscription",
-    planTrial: "Pro trial active",
     planPaid: "Pro pass active",
-    planTrialEnded: "Trial ended",
+    planStarter: "Free · first review save available",
+    planStarterUsed: "Free · first free save used",
     planNone: "No active pass",
     start: "Starts",
     end: "Ends",
-    trialStart: "Trial started",
     unknown: "—",
     projectHead: "Projects",
     projectCount: "Projects",
@@ -96,12 +94,9 @@ export default function MyAccountPage({ locale = "ko" }) {
 
   const entitlement = session?.entitlement || null;
   const active = hasPaidAccess(entitlement);
-  const trialStartedAt = session?.account?.trialStartedAt || null;
-  const planLabel = active
-    ? (entitlement.trial ? t.planTrial : t.planPaid)
-    : trialStartedAt ? t.planTrialEnded : t.planNone;
-  // 체험이면 시작일을 알지만 구매 이용권은 서버가 시작일을 안 준다 — 지어내지 않는다.
-  const startLabel = entitlement?.trial || !active ? formatDate(trialStartedAt, locale) : null;
+  const planLabel = active ? t.planPaid
+    : session?.account?.starterAvailable ? t.planStarter
+    : session?.account ? t.planStarterUsed : t.planNone;
   const endLabel = formatDate(entitlement?.expiresAt, locale);
 
   return (
@@ -127,7 +122,6 @@ export default function MyAccountPage({ locale = "ko" }) {
           <h2 id="account-page-plan">{t.planHead}</h2>
           <dl className="account-page__facts">
             <div><dt>{t.plan}</dt><dd>{planLabel}</dd></div>
-            {startLabel && <div><dt>{t.trialStart}</dt><dd>{startLabel}</dd></div>}
             <div><dt>{t.end}</dt><dd>{endLabel || t.unknown}</dd></div>
           </dl>
           {!active && <Link className="btn primary" href={en ? "/en/subscription" : "/subscription"}>{t.viewPro}</Link>}

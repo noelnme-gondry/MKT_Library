@@ -17,7 +17,7 @@ for (const locale of ["ko", "en"]) {
     memos = [{ id: "memo-1", action: "Review the campaign budget", conclusion: "Check the next period before increasing spend.", reviewDate: "2026-10-01" }];
     await page.reload();
     await expect(history.getByText(en ? /keep reading and exporting your records/ : /기록은 계속 읽고 내보낼 수 있습니다/)).toBeVisible();
-    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, mailEnabled: true, account: { id: "library", email: "reader@example.com", serviceReminders: false }, entitlement: { plan: "paid", account: true, trial: true, expiresAt: Date.now() + 86400000, offlineUntil: Date.now() + 3600000 } } }));
+    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, mailEnabled: true, account: { id: "library", email: "reader@example.com", serviceReminders: false }, entitlement: { plan: "paid", account: true, expiresAt: Date.now() + 86400000, offlineUntil: Date.now() + 3600000 } } }));
     await page.reload();
     await expect(history.getByRole("button", { name: new RegExp(memos[0].action) })).toBeVisible();
     // 계정에만 있는 결정은 이 기기로 가져올 수 있어야 한다(옛 보관함이 하던 일).
@@ -32,7 +32,7 @@ for (const locale of ["ko", "en"]) {
   test(`signed-in account copy stays aligned (${locale})${locale === "en" ? " @light-en" : ""}`, async ({ page }) => {
     const en = locale === "en";
     const email = "long.account.address.for.layout@example.com";
-    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, mailEnabled: true, account: { id: "layout", email, serviceReminders: false }, entitlement: { plan: "paid", account: true, trial: false, expiresAt: Date.now() + 86400000, offlineUntil: Date.now() + 3600000 } } }));
+    await page.route("**/api/account/session", route => route.fulfill({ json: { enabled: true, mailEnabled: true, account: { id: "layout", email, serviceReminders: false }, entitlement: { plan: "paid", account: true, expiresAt: Date.now() + 86400000, offlineUntil: Date.now() + 3600000 } } }));
     await page.goto(`${en ? "/en" : ""}/weekly-review`);
     await expect(page.locator(".header-price")).toHaveText(en ? "About Pro" : "Pro 안내");
     await page.locator(".my-account-menu__trigger").click();

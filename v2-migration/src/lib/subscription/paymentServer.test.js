@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { passExpiresAt, verifiedPayment } from "./paymentProduct";
 import { assertSameOrigin, confirmPayment, createPaymentOrder, paymentConfiguration, readPaymentAccess, redirectPaymentResult, redirectPaymentReview, redirectNicepayResult, paymentResponse, reconcilePaymentWebhook } from "./paymentServer";
-import { trialMsFor } from "@/lib/account/archiveContract";
 
 const db = vi.hoisted(() => ({ rows: new Map(), calls: [], active: 0, account: null }));
 vi.mock("@/lib/account/accountServer", async importOriginal => ({ ...await importOriginal(), readAccount: async () => db.account }));
@@ -13,7 +12,7 @@ vi.mock("pg", () => ({ default: { Pool: class {
     db.calls.push({ sql, args });
     if (sql.startsWith("SELECT GREATEST")) {
       const ends = [...db.rows.values()].filter(row => row.account_id === args[0] && row.mode === args[1] && row.status === "paid").map(row => Date.parse(row.expires_at));
-      return { rows: [{ starts_at: new Date(Math.max(Date.parse(args[2]), ...ends, db.account?.trial_started_at ? Date.parse(db.account.trial_started_at) + trialMsFor(db.account.trial_started_at) : 0)).toISOString() }] };
+      return { rows: [{ starts_at: new Date(Math.max(Date.parse(args[2]), ...ends)).toISOString() }] };
     }
     if (sql.startsWith("SELECT gop_paid_until")) {
       const ends = [...db.rows.values()].filter(row => row.account_id === args[0] && row.mode === args[1] && row.status === "paid").map(row => Date.parse(row.expires_at));
@@ -433,19 +432,18 @@ it("adds one month after the existing expiry without charging away unused days",
   expect((await confirmPayment(request(second.cookie), second.input)).body.entitlement.expiresAt).toBe(renewed.body.entitlement.expiresAt);
   expect(db.calls.some(call => call.sql.includes("pg_advisory_xact_lock"))).toBe(true);
 });
-it("starts expired renewals at approval and preserves an active first-save trial", async () => {
+it("starts expired renewals at approval, and a former trial no longer delays a new pass", async () => {
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-09-01T03:00:00Z"));
   const first = await fixture(); await confirmPayment(request(first.cookie), first.input);
   vi.setSystemTime(new Date("2026-10-11T03:00:00Z"));
   const second = await fixture();
   expect((await confirmPayment(request(second.cookie), second.input)).body.entitlement.expiresAt).toBe(Date.parse("2026-11-11T03:00:00Z"));
+  // 7일 체험은 2026-12-04에 첫 무료 저장으로 바뀌었다. 체험 중이던 계정도 결제하면 승인 시점부터 센다
+  // (체험이 더는 접근을 주지 않으므로 체험 끝까지 미루면 그 사이에 아무 권한도 없다).
   db.rows.clear(); db.account.trial_started_at = new Date().toISOString();
   const trial = await fixture();
-  // 유료 이용권은 체험이 끝난 뒤부터 센다. 날짜를 손으로 적으면 체험 길이를
-  // 바꿀 때마다 여기가 조용히 틀려지므로 정책에서 파생한다.
-  const trialEnds = Date.parse("2026-10-11T03:00:00Z") + trialMsFor(db.account.trial_started_at);
   expect((await confirmPayment(request(trial.cookie), trial.input)).body.entitlement.expiresAt)
-    .toBe(Date.parse(passExpiresAt(new Date(trialEnds).toISOString())));
+    .toBe(Date.parse(passExpiresAt("2026-10-11T03:00:00Z")));
 });
 it("blocks anonymous new orders even when account rollout is disabled", async () => {
   db.account = null; vi.stubEnv("ACCOUNTS_ENABLED", "false");

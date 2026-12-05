@@ -30,12 +30,21 @@ it("프로젝트가 직접 돌리는 분석에는 그 문장을 쓰지 않는다
   expect(screen.queryByText(/데이터의 단위가 달라서/)).toBeNull();
 });
 
-it("Pro가 아니면 관문을 먼저 열고, 통과하면 프로젝트로 보낸다", async () => {
-  accountRequest.mockResolvedValue({ trialStarted: true, entitlement: activePro({ trial: true }) });
-  refreshAccount.mockResolvedValue({ enabled: true, account: { id: "a", email: "t@example.com" }, entitlement: null });
+it("Pro가 아니면 관문을 먼저 열고, 첫 무료 저장이 남았으면 프로젝트로 보낸다", async () => {
+  refreshAccount.mockResolvedValue({ enabled: true, account: { id: "a", email: "t@example.com", starterAvailable: true }, entitlement: null });
   render(<ProjectHandoffNote toolId="5-18-cannibal" locale="ko" />);
   fireEvent.click(screen.getByRole("button", { name: "다음 마케팅 프로젝트로 만들기" }));
   await waitFor(() => expect(push).toHaveBeenCalledWith("/weekly-review"));
+  // 관문은 아무것도 소진하지 않는다 — 소진은 실제 저장이 끝난 뒤다.
+  expect(accountRequest).not.toHaveBeenCalled();
+});
+
+it("첫 무료 저장을 쓴 계정은 관문에서 Pro를 안내받고 넘어가지 않는다", async () => {
+  refreshAccount.mockResolvedValue({ enabled: true, account: { id: "a", email: "t@example.com", starterAvailable: false }, entitlement: null });
+  render(<ProjectHandoffNote toolId="5-18-cannibal" locale="ko" />);
+  fireEvent.click(screen.getByRole("button", { name: "다음 마케팅 프로젝트로 만들기" }));
+  await waitFor(() => expect(screen.getByText(/첫 무료 저장을 사용했습니다/)).toBeTruthy());
+  expect(push).not.toHaveBeenCalled();
 });
 
 it("이미 Pro면 관문 없이 바로 프로젝트로 간다", () => {

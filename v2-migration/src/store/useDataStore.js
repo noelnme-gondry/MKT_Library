@@ -7,6 +7,7 @@ import { decisionDataOrigin, isDemoData } from "@/lib/dataOrigin";
 import { defaultSourceCurrency, documentLocale, normalizeSourceCurrency } from "@/lib/sourceCurrencyPreference";
 import { readStoredTable } from "@/lib/workspace-storage/readTable";
 import { projectStoreActions } from "@/lib/project/storeActions";
+import { isNewProjectImport, projectContinuationLocked } from "@/lib/project/continuation";
 import { initializeProjects as initializeProjectRecords, updateProject, readProject } from "@/lib/project/repository";
 import { describeDataSeries, compareDataSeries } from "@/lib/project/dataSeries";
 import { create } from "zustand";
@@ -1098,6 +1099,9 @@ export const useAppStore = create(persist((set, get) => ({
   // "stale" rather than silently falling back to the pre-analysis state.
   setCsvData: (incoming, expectedProjectId = get().activeProjectId) => {
     if (expectedProjectId !== get().activeProjectId || get().projectSwitching) return;
+    // 첫 무료 저장 뒤 Pro 없이 다음 CSV를 프로젝트에 넣으면 관문이 먼저 묻는다(§5.1.3).
+    // 관문이 "분석만 하기"로 닫히면 프로젝트를 떼어 낸 뒤 다시 들어와 잠기지 않은 채 적용된다.
+    if (projectContinuationLocked(get()) && isNewProjectImport(get(), incoming)) { get().admitProjectImport(() => get().setCsvData(incoming)); return; }
     const projectId = expectedProjectId;
     let group = "efficiency";
     set((state) => {
@@ -1134,7 +1138,7 @@ export const useAppStore = create(persist((set, get) => ({
     });
     get().persistWorkspaceGroup(group, projectId);
   },
-  // Also used after the first trial unlocks a file already analyzed in memory.
+  // Also used after the first (free) save keeps a file already analyzed in memory.
   // Does not reset findings, remap data, switch projects or rerun an analysis.
   persistWorkspaceGroup: async (group, projectId = get().activeProjectId) => {
     if (get().activeProjectId !== projectId || get().projectSwitching) return false;
@@ -1214,6 +1218,13 @@ export const useAppStore = create(persist((set, get) => ({
   // of setCsvData(EMPTY_SLICE()) directly.
   clearCsvGroup: async () => {
     const g = groupForRoute(get().currentRouteId);
+    // "CSV 변경"은 다음 파일을 넣는 첫걸음이다. 저장된 프로젝트에 Pro가 없으면 프로젝트 파일을
+    // 지우기 **전에** 관문을 연다 — 지운 뒤에 막으면 다음 파일은 못 넣고 저장된 파일만 잃는다(§5.1.3).
+    const slice = get().csvGroups[g];
+    if (projectContinuationLocked(get()) && slice?.raw?.length && !isDemoData(slice)) {
+      get().admitProjectImport(() => { get().clearCsvGroup(); });
+      return false;
+    }
     const projectId = get().activeProjectId;
     let storageError = null;
     try {

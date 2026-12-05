@@ -143,7 +143,7 @@ export default function RecipeCommandInput({
       return;
     }
     if (presets?.status === "ready" && !presets.canApply) {
-      setSaveMessage({ text: tr("설정 저장은 Pro(7일 체험 포함)에서 쓸 수 있습니다. 저장한 설정은 만료 후에도 볼 수 있고 지울 수 있습니다.", "Saving setups needs Pro (including the 7-day trial). Saved setups stay viewable and deletable after expiry."), href: saveHref("/subscription"), link: tr("Pro 안내", "About Pro") });
+      setSaveMessage({ text: tr("설정 저장은 Pro에서 쓸 수 있습니다. 저장한 설정은 만료 후에도 볼 수 있고 지울 수 있습니다.", "Saving setups needs Pro. Saved setups stay viewable and deletable after expiry."), href: saveHref("/subscription"), link: tr("Pro 안내", "About Pro") });
       return;
     }
     setSaving(true);

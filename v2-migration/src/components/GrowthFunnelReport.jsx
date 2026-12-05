@@ -52,9 +52,9 @@ const COPY = {
     toolMissing: "tool_id 열이 없어 도구별로 나눌 수 없습니다. GA4 내보내기에 tool_id를 등록해 함께 내보내세요.",
     toolNote: "비율은 직전 단계 대비입니다. 같은 사람이 한 도구를 여러 번 쓴 경우가 포함되므로 사용자 전환율이 아닙니다.",
     weeklyTitle: "주간 리뷰 사용",
-    commerceTitle: "체험·구매 행동",
-    separate: "각 행동의 이벤트량입니다. 주간 계산은 결정 검토 완료가 아니며, 체험 없이 구매할 수도 있습니다. 같은 사용자의 반복 행동을 포함하고 미수집 이벤트는 확인할 수 없습니다.",
-    otherStages: { weeklyCalculated: "비데모 주간 계산 완료", weeklyDecided: "주간 결정 저장", weeklyReported: "주간 보고서 저장", gate: "다운로드 구매 안내", trial: "Pro 체험 시작", checkout: "결제 진행", purchased: "구매 완료" },
+    commerceTitle: "무료 저장·구매 행동",
+    separate: "각 행동의 이벤트량입니다. 주간 계산은 결정 검토 완료가 아니며, 첫 무료 저장 없이 구매할 수도 있습니다. 같은 사용자의 반복 행동을 포함하고 미수집 이벤트는 확인할 수 없습니다.",
+    otherStages: { weeklyCalculated: "비데모 주간 계산 완료", weeklyDecided: "주간 결정 저장", weeklyReported: "주간 보고서 저장", gate: "다운로드 구매 안내", trial: "Pro 체험 시작 (2026-12-04 폐지 전)", firstSave: "첫 무료 저장", continuation: "프로젝트 이어 보기 Pro 안내", checkout: "결제 진행", purchased: "구매 완료" },
   },
   en: {
     eyebrow: "LOCAL GROWTH OPS",
@@ -83,9 +83,9 @@ const COPY = {
     rowMode: "Each row was counted as one event. This is not a session conversion rate.",
     stages: { intent: "Analysis intent", imported: "Data import success", completed: "Non-demo analysis complete", decided: "Decision saved", reviewed: "Decision reviewed" },
     weeklyTitle: "Weekly review activity",
-    commerceTitle: "Trial and purchase activity",
-    separate: "Counts represent events. Weekly calculation is not a completed decision review, and a trial is optional before purchase. Repeat actions are included; uncollected events cannot be recovered.",
-    otherStages: { weeklyCalculated: "Non-demo weekly calculation", weeklyDecided: "Weekly decision saved", weeklyReported: "Weekly report saved", gate: "Download purchase prompt", trial: "Pro trial started", checkout: "Checkout initiated", purchased: "Purchase completed" },
+    commerceTitle: "Free save and purchase activity",
+    separate: "Counts represent events. Weekly calculation is not a completed decision review, and the first free save is optional before purchase. Repeat actions are included; uncollected events cannot be recovered.",
+    otherStages: { weeklyCalculated: "Non-demo weekly calculation", weeklyDecided: "Weekly decision saved", weeklyReported: "Weekly report saved", gate: "Download purchase prompt", trial: "Pro trial started (before 2026-12-04)", firstSave: "First free save", continuation: "Continue-project Pro prompt", checkout: "Checkout initiated", purchased: "Purchase completed" },
   },
 };
 

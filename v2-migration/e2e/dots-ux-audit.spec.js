@@ -116,12 +116,12 @@ for (const locale of ["ko", "en"]) {
     await openDochiSample(page, locale);
     const figure = page.locator(".workspace-next-action__figure");
     const png = figure.getByRole("button", { name: en ? "Download PNG" : "PNG 받기", exact: true });
-    await expect(png).toHaveAccessibleDescription(en ? /excludes trial/ : /체험 제외/);
+    await expect(png).toHaveAccessibleDescription(en ? /Purchased pass required/ : /구매 이용권 필요/);
     await png.scrollIntoViewIfNeeded();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await png.press("Tab");
     await page.keyboard.press("Shift+Tab");
-    await expect(page.getByRole("tooltip")).toContainText(en ? "excludes trial" : "체험 제외");
+    await expect(page.getByRole("tooltip")).toContainText(en ? "Purchased pass required" : "구매 이용권 필요");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await png.click();

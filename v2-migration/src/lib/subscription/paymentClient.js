@@ -20,7 +20,7 @@ export async function refreshPaymentAccess(previous = null) {
     if (!response.ok) throw new Error("UNAVAILABLE");
     const { entitlement } = await response.json();
     const current = useAppStore.getState().entitlement;
-    // The payment-cookie endpoint does not own account trials/session access.
+    // The payment-cookie endpoint does not own account session access.
     if (current?.account && !current.payment && hasPaidAccess(current) && !entitlement) return current;
     if (current?.payment && current.verifiedAt >= startedAt) return current;
     rememberPaymentAccess(entitlement);

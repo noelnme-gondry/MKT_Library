@@ -6,7 +6,7 @@ import SellerInformation from "./SellerInformation";
 import SubscriptionCheckout from "./SubscriptionCheckout";
 import SubscriptionPlanComparison from "./SubscriptionPlanComparison";
 import SubscriptionReportPreview from "./SubscriptionReportPreview";
-import SubscriptionTrialOffer from "./SubscriptionTrialOffer";
+import SubscriptionFirstSaveOffer from "./SubscriptionFirstSaveOffer";
 import { useAppStore } from "@/store/useDataStore";
 import { trackProductEvent } from "@/lib/analytics";
 import { SUBSCRIPTION, validateLicense, hasPaidAccess } from "@/lib/subscription/entitlement";
@@ -47,8 +47,8 @@ export default function SubscriptionPage({ locale = "ko" }) {
   const messages = en ? { valid: "License verified.", invalid: "This key is unavailable, expired, or revoked.", offline: "Could not reach license verification. An eligible cached license remains usable for its grace period.", not_configured: "License activation is not available yet. No payment is being collected." } : { valid: "키를 확인했습니다.", invalid: "사용할 수 없거나 만료·회수된 키입니다.", offline: "키 검증에 연결하지 못했습니다. 유효한 캐시가 있으면 유예기간 동안 계속 사용할 수 있습니다.", not_configured: "키 등록은 아직 준비 중입니다. 현재 결제를 받지 않습니다." };
   return <div className="projects-page subscription-page">
     <header className="subscription-hero"><h1>{en ? "Free analysis and Pro plans" : "무료 분석과 Pro 이용권"}</h1><p>{en ? "Analysis is free. Pro adds project storage, decision reviews and editable report downloads." : "분석은 무료입니다. Pro는 프로젝트 저장·결정 검토·편집 가능한 보고서 다운로드를 제공합니다."}</p><nav aria-label={en ? "Plan information" : "이용권 안내"}><a href="#plans">{en ? "Compare plans" : "플랜 비교"}</a><a href="#report-preview-title">{en ? "Inside the reports" : "보고서 구성"}</a><a href="#refund-policy">{en ? "Refund policy" : "환불정책"}</a></nav></header>
-    <SubscriptionPlanComparison locale={locale} paid={hasPaidAccess(entitlement, now) && !entitlement?.trial} trialEndsAt={hasPaidAccess(entitlement, now) && entitlement?.trial ? entitlement.expiresAt : null} now={now} />
-    <SubscriptionTrialOffer locale={locale} />
+    <SubscriptionPlanComparison locale={locale} paid={hasPaidAccess(entitlement, now) && !entitlement?.trial && !entitlement?.starter} />
+    <SubscriptionFirstSaveOffer locale={locale} />
     <div className="subscription-assurances">
       <div><span aria-hidden="true">↻</span><strong>{en ? "No automatic renewal" : "자동 갱신 없음"}</strong><p>{en ? "One purchase, one calendar month." : "한 번 결제하고 1개월 사용합니다."}</p></div>
       <div><span aria-hidden="true">✓</span><strong>{en ? "Review before purchasing" : "구매 전 확인"}</strong><p><a href="#refund-policy">{en ? "Read the refund policy" : "환불정책 확인하기"}</a></p></div>

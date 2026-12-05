@@ -1,37 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { ARCHIVE_FIELDS, accountEntitlement, archiveMemo, PRO_TRIAL_DAYS, PRO_TRIAL_MS, trialMsFor, trialRemainingBucket } from "./archiveContract";
+import { ARCHIVE_FIELDS, accountEntitlement, archiveMemo, starterSaveAvailable } from "./archiveContract";
 import { DECISION_REVIEW_SAFE_FIELDS, decisionGuardrailList } from "@/lib/decisionReview";
 describe("account archive boundary", () => {
-  it("never starts a trial just by logging in", () => expect(accountEntitlement({ email: "reader@example.com" })).toBeNull());
-  it("expires exactly one week after the first save", () => {
-    const start = Date.parse("2026-09-21T00:00:00Z");
-    const account = { trial_started_at: new Date(start).toISOString() };
-    expect(PRO_TRIAL_DAYS).toBe(7);
-    expect(accountEntitlement(account, start + PRO_TRIAL_MS - 1)?.trial).toBe(true);
-    expect(accountEntitlement(account, start + PRO_TRIAL_MS)).toBeNull();
+  it("never grants access just by logging in", () => expect(accountEntitlement({ email: "reader@example.com" })).toBeNull());
+  // 7일 체험은 2026-12-04에 폐지했다. 진행 중이던 체험도 그 순간 권한이 아니다.
+  it("does not grant access from a started trial, even one still inside the old 7 days", () => {
+    const start = Date.parse("2026-12-03T00:00:00Z");
+    expect(accountEntitlement({ trial_started_at: new Date(start).toISOString() }, start + 86400000)).toBeNull();
   });
-  // 길이는 전 계정 공통이다 — 시작 시점으로 갈리지 않는다(소급 적용).
-  // 갈리기 시작하면 화면·메일·결제 기산일이 각각 다른 날짜를 말하게 된다.
-  it("applies the same length no matter when the trial started", () => {
-    const old = Date.parse("2026-08-01T00:00:00Z");
-    const account = { trial_started_at: new Date(old).toISOString() };
-    expect(trialMsFor(account.trial_started_at)).toBe(PRO_TRIAL_MS);
-    expect(accountEntitlement(account, old + PRO_TRIAL_MS - 1)?.trial).toBe(true);
-    // 예전 14일 기준이면 아직 남아 있었을 시점에도 만료다.
-    expect(accountEntitlement(account, old + PRO_TRIAL_MS)).toBeNull();
-    expect(accountEntitlement(account, old + 14 * 86400000 - 1)).toBeNull();
+  it("uses purchased account access, with or without a past trial", () => {
+    const access = accountEntitlement({ paid_until: "2026-10-01T00:00:00Z", trial_started_at: "2026-08-01" }, Date.parse("2026-09-11"));
+    expect(access).toMatchObject({ plan: "paid", account: true, expiresAt: Date.parse("2026-10-01T00:00:00Z") });
+    expect(access).not.toHaveProperty("trial");
   });
-  it("reports remaining time as a coarse bucket, never a raw date", () => {
-    const start = Date.parse("2026-09-21T00:00:00Z");
-    expect(trialRemainingBucket(null)).toBe("not_started");
-    expect(trialRemainingBucket(new Date(start).toISOString(), start + PRO_TRIAL_MS)).toBe("expired");
-    expect(trialRemainingBucket(new Date(start).toISOString(), start + 5 * 86400000)).toBe("under_3d");
-    expect(trialRemainingBucket(new Date(start).toISOString(), start)).toBe("3_7d");
-    // 7일 초과 구간은 더 이상 나올 수 없다.
-    const older = start - 30 * 86400000;
-    expect(trialRemainingBucket(new Date(older).toISOString(), start)).toBe("expired");
+  // 첫 무료 저장은 계정당 1회다. 체험을 시작했던 계정은 그때 첫 프로젝트를 만들었으므로 쓴 것으로 본다.
+  it("offers the first free save once, and never to accounts that started the old trial", () => {
+    expect(starterSaveAvailable({ id: "a" })).toBe(true);
+    expect(starterSaveAvailable({ id: "a", starter_used_at: "2026-12-04T00:00:00Z" })).toBe(false);
+    expect(starterSaveAvailable({ id: "a", trial_started_at: "2026-11-01T00:00:00Z" })).toBe(false);
+    expect(starterSaveAvailable(null)).toBe(false);
   });
-  it("uses purchased account access after a trial", () => expect(accountEntitlement({ paid_until: "2026-10-01T00:00:00Z", trial_started_at: "2026-08-01" }, Date.parse("2026-09-11"))?.trial).toBe(false));
   it("allows the same offline verification window without extending the actual expiry", () => {
     const now = Date.parse("2026-09-11T00:00:00Z");
     expect(accountEntitlement({ paid_until: "2026-10-01" }, now).offlineUntil).toBe(now + 72 * 3600000);

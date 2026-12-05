@@ -31,8 +31,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const signedIn = (extra = {}) => refreshAccount.mockResolvedValue({
   enabled: true, mailEnabled: false,
-  account: { id: "a", email: "noelnme@gmail.com", trialStartedAt: "2026-09-01T00:00:00Z" },
-  entitlement: activePro({ trial: true }),
+  account: { id: "a", email: "noelnme@gmail.com", starterAvailable: false },
+  entitlement: activePro(),
   ...extra,
 });
 
@@ -41,8 +41,7 @@ it("계정·구독·프로젝트를 한 화면에서 보여준다", async () => 
   render(<MyAccountPage locale="ko" />);
   await waitFor(() => expect(screen.getByText("noelnme@gmail.com")).toBeTruthy());
   expect(screen.getByRole("heading", { name: "마이페이지" })).toBeTruthy();
-  expect(screen.getByText("Pro 체험 중")).toBeTruthy();
-  expect(screen.getByText("체험 시작")).toBeTruthy();
+  expect(screen.getByText("Pro 이용권 사용 중")).toBeTruthy();
   expect(screen.getByText("이용 종료")).toBeTruthy();
   // 프로젝트는 이 기기(IndexedDB)에 있으므로 빈 상태에서 0개다.
   await waitFor(() => expect(screen.getByText("0개")).toBeTruthy());
@@ -58,11 +57,17 @@ it("구매 이용권의 시작일을 지어내지 않는다", async () => {
   expect(screen.getByText("이용 종료")).toBeTruthy();
 });
 
-it("체험을 다 쓴 계정은 종료로 읽히고 구독을 권한다", async () => {
-  refreshAccount.mockResolvedValue({ enabled: true, mailEnabled: false, account: { id: "a", email: "t@example.com", trialStartedAt: "2026-01-01T00:00:00Z" }, entitlement: null });
-  render(<MyAccountPage locale="ko" />);
-  await waitFor(() => expect(screen.getByText("체험 종료")).toBeTruthy());
-  expect(screen.getByRole("link", { name: "Pro 이용권 보기" })).toBeTruthy();
+it.each([
+  ["ko", true, "무료 · 첫 리뷰 저장 1회 남음"],
+  ["ko", false, "무료 · 첫 무료 저장 사용함"],
+  ["en", true, "Free · first review save available"],
+  ["en", false, "Free · first free save used"],
+])("Pro가 없는 계정은 첫 무료 저장이 남았는지 말하고 Pro를 권한다 (%s, %s)", async (locale, starterAvailable, label) => {
+  refreshAccount.mockResolvedValue({ enabled: true, mailEnabled: false, account: { id: "a", email: "t@example.com", starterAvailable }, entitlement: null });
+  render(<MyAccountPage locale={locale} />);
+  await waitFor(() => expect(screen.getByText(label)).toBeTruthy());
+  expect(screen.queryByText(locale === "en" ? /trial/i : /체험/)).toBeNull();
+  expect(screen.getAllByRole("link", { name: locale === "en" ? "View Pro plans" : "Pro 이용권 보기" }).length).toBeGreaterThan(0);
 });
 
 it("로그아웃 상태에서도 화면이 죽지 않고 사유를 말한다", async () => {
@@ -77,7 +82,7 @@ it("EN도 같은 구조로 렌더된다", async () => {
   signedIn();
   render(<MyAccountPage locale="en" />);
   await waitFor(() => expect(screen.getByRole("heading", { name: "My account" })).toBeTruthy());
-  expect(screen.getByText("Pro trial active")).toBeTruthy();
+  expect(screen.getByText("Pro pass active")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open projects" }).getAttribute("href")).toBe("/en/weekly-review#project-management");
 });
 

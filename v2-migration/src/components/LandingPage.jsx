@@ -53,7 +53,7 @@ const COPY = {
     loopTitle: "판단의 기록과 다음 검토",
     loopDeck: "분석한 결정을 저장하고, 다음 주 결과를 검토하세요.",
     // 이용 안내가 같은 조건을 문장으로 설명한다 — 기록 섹션은 이름표 한 줄만 둔다.
-    loopTag: "Pro 기능 · 로그인 필요 · 7일 체험 포함",
+    loopTag: "로그인 필요 · 첫 저장 1회 무료 · 이후 Pro",
     libraryTitle: "실무 가이드와 분석 글",
     libraryDeck: "실무의 질문을 풀어내는 블로그와 바로 꺼내 쓰는 운영 가이드.",
     blogLabel: "마케팅 블로그",
@@ -97,7 +97,7 @@ const COPY = {
     reopenTool: "Reopen source tool",
     loopTitle: "Decisions and follow-up reviews",
     loopDeck: "Save your decision and review next week’s results.",
-    loopTag: "Pro feature · Sign-in required · Included in the 7-day trial",
+    loopTag: "Sign-in required · First save free · Pro after that",
     libraryTitle: "Guides and analysis articles",
     libraryDeck: "Practical articles to understand the question, and SOPs to put it into practice.",
     blogLabel: "Marketing blog",
@@ -325,7 +325,7 @@ export default function LandingPage({ locale = "ko", reading }) {
             <dl className="home-access-comparison">
               <div><dt>{lang === "en" ? "Analysis & results" : "분석·결과 확인"}</dt><dd>{lang === "en" ? "Free · No sign-up" : "무료 · 가입 없이"}</dd></div>
               <div><dt>{lang === "en" ? "Save records" : "기록 저장"}</dt><dd>{T.loopTag}</dd></div>
-              <div><dt>{lang === "en" ? "Report downloads" : "보고서 다운로드"}</dt><dd>{lang === "en" ? "Active purchased pass required. They are not included in the 7-day trial." : "구매한 유효 이용권 필요. 7일 체험에는 포함되지 않습니다."}</dd></div>
+              <div><dt>{lang === "en" ? "Report downloads" : "보고서 다운로드"}</dt><dd>{lang === "en" ? "Active purchased pass required. They are not part of the first free save." : "구매한 유효 이용권 필요. 첫 무료 저장에는 포함되지 않습니다."}</dd></div>
             </dl>
             <Link href={lang === "en" ? "/en/subscription" : "/subscription"}>{lang === "en" ? "Compare free and Pro" : "무료·Pro 범위 보기"}</Link>
           </section>

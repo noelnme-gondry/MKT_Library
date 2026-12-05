@@ -33,7 +33,7 @@ export default function SubscriptionCheckout({ locale = "ko" }) {
   const en = locale === "en";
   const router = useRouter();
   const entitlement = useAppStore(state => state.entitlement);
-  const paid = hasPaidAccess(entitlement) && !entitlement?.trial;
+  const paid = hasPaidAccess(entitlement) && !entitlement?.trial && !entitlement?.starter;
   const [renewing, setRenewing] = useState(false);
   const checkoutOpen = !paid || renewing;
   const [returnPath, setReturnPath] = useState(null);
@@ -229,7 +229,7 @@ export default function SubscriptionCheckout({ locale = "ko" }) {
     {returnPath && <button className="btn" disabled={busy} onClick={async () => { try { await restoreCheckoutSnapshot(); router.push(returnPath); } catch { setMessage(en ? "Could not restore this project's temporary copy. Reopen the original project; your current work was not replaced." : "이 프로젝트의 임시본을 복원하지 못했습니다. 원래 프로젝트를 다시 열어 주세요. 현재 작업은 덮어쓰지 않았습니다."); } }}>{en ? "Return to your analysis" : "진행하던 분석으로 돌아가기"}</button>}
     {!config?.enabled && config?.reviewClientKey && <PaymentReviewCheckout clientKey={config.reviewClientKey} product={config.product} locale={locale} />}
     <section className="checkout-purchase-info"><h3>{en ? "Purchase details" : "구매·이용 안내"}</h3>
-    <p>{en ? "Renewing adds one calendar month after your current expiry, including an active trial. After expiry, the month starts at payment approval. Pro stops at expiry; existing records remain readable and exportable." : "재구매하면 진행 중 체험을 포함한 현재 만료일 뒤에 1개월이 추가됩니다. 이미 만료됐다면 결제 승인일부터 시작합니다. 만료 즉시 Pro 기능은 잠기지만 기존 기록은 계속 읽고 내보낼 수 있습니다."}</p>
+    <p>{en ? "Renewing adds one calendar month after your current expiry. After expiry, the month starts at payment approval. Pro stops at expiry; existing records remain readable and exportable." : "재구매하면 현재 만료일 뒤에 1개월이 추가됩니다. 이미 만료됐다면 결제 승인일부터 시작합니다. 만료 즉시 Pro 기능은 잠기지만 기존 기록은 계속 읽고 내보낼 수 있습니다."}</p>
     <p>{en ? "Paying first saves a temporary copy of this project's inputs and settings in this browser. Return to your analysis to restore it. Unrestored copies expire after 24 hours and are removed on the next cleanup. Nothing is uploaded." : "결제하기를 누르면 이 프로젝트의 입력·설정을 먼저 이 브라우저에 임시 보관합니다. 분석 복귀 버튼으로 복원할 수 있습니다. 미복원본은 24시간 뒤 다음 정리 때 삭제하며 서버로 보내지 않습니다."}</p>
     <p>{en ? "Sign in before purchasing. Your purchase is linked to that account and can be restored by signing in. Private recovery codes remain supported for older anonymous purchases." : "구매 시 로그인이 필요하며 이용권은 해당 계정에 연결됩니다. 같은 계정으로 로그인해 복원할 수 있습니다. 과거 익명 구매는 기존 복원 코드를 사용할 수 있습니다."}</p>
     </section>

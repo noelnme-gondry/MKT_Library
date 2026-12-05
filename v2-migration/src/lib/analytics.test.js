@@ -17,9 +17,10 @@ describe("privacy-safe product analytics", () => {
     expect(window.gtag).toHaveBeenCalledWith("event", "tool_view", { interaction_source: source });
     expect(window.gtag.mock.lastCall[2]).not.toHaveProperty("source");
   });
-  it("only allows categorical gate reasons and trial buckets, not free text", () => {
-    expect(sanitizeProductEventParams({ gate_reason: "price", trial_remaining_bucket: "under_3d", email: "private@example.com" })).toEqual({ gate_reason: "price", trial_remaining_bucket: "under_3d" });
-    expect(sanitizeProductEventParams({ gate_reason: "private company", trial_remaining_bucket: "private date" })).toEqual({});
+  it("only allows categorical gate reasons, not free text", () => {
+    expect(sanitizeProductEventParams({ gate_reason: "price", email: "private@example.com" })).toEqual({ gate_reason: "price" });
+    // 7일 체험 폐지(2026-12-04)와 함께 남은 기간 구간 파라미터도 더는 싣지 않는다.
+    expect(sanitizeProductEventParams({ gate_reason: "private company", trial_remaining_bucket: "under_3d" })).toEqual({});
   });
   it("queues early production events with an explicit destination and no private fields", () => {
     globalThis.window = { location: { hostname: "growthoptplaybook.com", pathname: "/" } };
