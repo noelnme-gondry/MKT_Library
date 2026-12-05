@@ -10,7 +10,7 @@ for (const locale of ["ko", "en"]) {
     const create = page.getByRole("button", { name: en ? "Create a project" : "새 프로젝트 만들기", exact: true });
     await expect(async () => {
       await create.click();
-      await expect(page.getByRole("heading", { name: en ? "Projects are a Pro feature" : "프로젝트는 Pro 기능입니다" })).toBeVisible({ timeout: 1500 });
+      await expect(page.getByRole("heading", { name: en ? "Sign in to use projects" : "프로젝트는 로그인 후 이용합니다" })).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 20000 });
 
     // 화면 안에 있고, 자기 상자를 가지며, 오버레이가 뷰포트를 덮는다.
