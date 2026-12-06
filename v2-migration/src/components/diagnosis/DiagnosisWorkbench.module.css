@@ -128,7 +128,6 @@
   .tabs { gap:8px; } .tabs button { min-height:44px; }
   .summaryHeading { margin-block:20px 14px; } .sectionHeader { margin:16px 0; }
 }
-.introCopy > .requirements { margin:14px 0 0; font-size:13px; color:var(--ink-3); line-height:1.55; max-width:55ch; }
 .actions button.evidenceLink { padding:8px 0; color:var(--primary); background:transparent; font-size:14px; }
 .returnToRows { display:none; }
 .detail h3[id],.sectionHeader h2[id] { scroll-margin-top:85px; }
