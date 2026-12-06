@@ -33,7 +33,7 @@ function ExamplePreview({ locale }) {
   const scope = sample?.report.channels?.find((x) => x.name === "Meta");
   const fmt = diagnosisFormat(locale, meta?.currency);
   if (!scope || !scope.previous?.cost || !scope.previous?.result) return <aside className={s.preview} aria-label={en ? "Sample chart" : "예시 차트"}>
-    <div className={s.previewTop}>{en ? "Example diagnosis" : "예시 진단"}</div>
+    <div className={s.previewTop}>{en ? "Example" : "예시"}</div>
     <h2>{en ? "Did the extra spend pay off?" : "더 쓴 광고비만큼 성과도 늘었을까요?"}</h2>
     <p className={s.previewState} role="status">{failed || sample ? (en ? "The sample chart is unavailable. Choose a CSV to see your own results." : "예시 차트를 표시할 수 없습니다. 내 CSV를 선택하면 진단을 진행할 수 있습니다.") : (en ? "Loading the example chart…" : "예시 차트를 불러오는 중입니다…")}</p>
   </aside>;
@@ -43,7 +43,7 @@ function ExamplePreview({ locale }) {
   ];
   const max = Math.max(1, ...metrics.map((m) => m.curr/m.prev));
   return <aside className={s.preview} aria-label={en ? "Example diagnosis" : "예시 진단"}>
-    <div className={s.previewTop}><span>{en ? "Example diagnosis" : "예시 진단"}</span><span>{scope.name} · {meta.currency}</span></div>
+    <div className={s.previewTop}>{en ? "Example" : "예시"} · {scope.name}</div>
     <h2>{en ? "Did the extra spend pay off?" : "더 쓴 광고비만큼 성과도 늘었을까요?"}</h2>
     <div className={s.previewBars}>{metrics.map((m) => <div key={m.label}>
       <div className={s.barTitle}><span>{m.label}</span><strong>{m.curr >= m.prev ? "+" : ""}{fmt.percent(m.curr/m.prev-1)}</strong></div>
@@ -208,9 +208,8 @@ export default function DiagnosisWorkbench({ locale = "ko", initialExample = fal
         {!dataset && <h2 className={s.introQuestion}>{en
           ? <>Find where your<br/>ad spend loses efficiency.</>
           : <>광고비, 어디에서<br/>비효율이 생겼을까요?</>}</h2>}
-        {!dataset && <p>{en ? "Compare last week with this week in one CSV. See which channels spent more, what changed your CPA and where to test a budget shift." : "광고 데이터 CSV 한 장으로 지난주와 이번 주를 비교하세요. 어느 매체에서 광고비가 늘었고, 그만큼 성과가 따라왔는지 살펴볼 수 있습니다."}</p>}
+        {!dataset && <p>{en ? "Compare this week with last week by channel — dates, spend and one outcome count in a single CSV." : "날짜·매체·집행액·성과 건수가 담긴 CSV 한 장으로 지난주와 이번 주를 매체별로 비교합니다."}</p>}
         <DiagnosisImport shared={shared} key={generation} restored={dataset?.form} locale={locale} initialExample={initialExample} onData={onData} onReset={onReset}/>
-        {!dataset && <p className={s.requirements}>{en ? "Prepare dates, channel or campaign, spend and a count of one outcome. Include last week and this week." : "지난주와 이번 주의 날짜, 매체나 캠페인, 집행액, 비교할 성과 건수를 준비해 주세요."}</p>}
       </div>
       {!dataset && <ExamplePreview locale={locale}/>}
     </div>
