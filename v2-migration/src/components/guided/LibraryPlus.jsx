@@ -1,4 +1,12 @@
 "use client";
+import {Activity,Wallet,FlaskConical,Blend,Film,Users,ShoppingCart} from "lucide-react";
+const visual=process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1";
+const goals={
+ performance:[Activity,"성과","Performance"],budget:[Wallet,"예산","Budget"],proof:[FlaskConical,"실험","Tests"],
+ overlap:[Blend,"중복","Overlap"],creative:[Film,"소재","Creative"],users:[Users,"리텐션","Retention"],commerce:[ShoppingCart,"매출","Sales"]
+};
+import { ReportLink } from "../atlas/ReportFlow";
+import { JumpToGraph } from "../atlas/Explorer";
 import { CountFilter } from "./VisualEvidence";
 import { useState, useSyncExternalStore, useEffect, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
@@ -133,13 +141,14 @@ export function ToolEntry({ tool, onRemoved }) {
   const track = useJourney();
   const pinned = pins.includes(tool.id);
   return (
-    <div className={d.toolRow}>
+    <div className={d.toolRow} data-index-tool={visual?"":undefined}>
       <details data-shelf-question={tool.id}>
         <summary>
-          <span>{tool.name}</span>
-          <strong>{tool.question || tool.dataNeed || tool.name}</strong>
+          <span>{visual&&tool.question?tool.question:tool.name}</span>
+          {!visual&&<strong>{tool.question || tool.dataNeed || tool.name}</strong>}
         </summary>
         <div className={d.require}>
+          {visual&&tool.question&&<strong>{tool.name}</strong>}
           {tool.dataNeed && <p>{tool.dataNeed}</p>}
           {tool.source?.prep && <p>{tool.source.prep}</p>}
           {tool.needs?.length > 0 && <small>{tool.needs.join(" · ")}</small>}
@@ -159,6 +168,7 @@ export function ToolEntry({ tool, onRemoved }) {
               )}
             </p>
           )}
+          <ReportLink id={tool.id} entry onOpen={() => track("guided_tool_opened", "library", undefined, tool.id)}>
           <Link
             href={href(tool.href)}
             data-shelf-entry={tool.id}
@@ -167,9 +177,10 @@ export function ToolEntry({ tool, onRemoved }) {
           >
             {t("도구에서 분석하기", "Open tool")}
             <ArrowUpRight size={16} />
-          </Link>
+          </Link></ReportLink>
         </div>
       </details>
+      {visual&&<JumpToGraph {...{tool,href,t}}/>}
       <button
         onClick={() => {
           if (toggle(tool.id) && pinned) onRemoved?.();
@@ -243,7 +254,7 @@ export function ToolShelf({ related, focus }) {
         </>
       ) : (
         <>
-          <h1 tabIndex={-1}>{t("어떤 결정을 앞두고 있나요?", "What decision are you making?")}</h1>
+          <h1 tabIndex={-1}>{visual?t("무엇을 확인하고 싶나요?","What do you want to learn?"):t("어떤 결정을 앞두고 있나요?", "What decision are you making?")}</h1>
           {state.pending && (
             <Link href={href("/")} className={s.link} onClick={() => update({ screen: "input", tab: "file" })}>
               {t("열어둔 리포트로 돌아가기", "Back to your report")}
@@ -267,7 +278,7 @@ export function ToolShelf({ related, focus }) {
               ["saved", t("즐겨찾기", "Saved")],
               ...TOOL_JOURNEY.filter((x) => tools.some((y) => x.tools.includes(y.id))).map((x) => [
                 x.id,
-                x.title[locale],
+                visual&&goals[x.id]?t(goals[x.id][1],goals[x.id][2]):x.title[locale],
               ]),
             ].map(([id, name]) => (
               <CountFilter key={id} data-shelf-filter={id} ref={id === "saved" ? savedFilter : null} active={filter===id} name={name}
@@ -294,11 +305,23 @@ export function ToolShelf({ related, focus }) {
           </p>
         </>
       )}
-      {showMonitor && <MonitorEntry shelf />}
+      {showMonitor && (visual&&!term&&!filter?<details className="scAlerts"><summary>{t("단가가 사흘 연속 기준을 넘었을까?","Did cost per result exceed the threshold for three days?")}<span>Meta</span></summary><MonitorEntry shelf /></details>:<MonitorEntry shelf />)}
+      {visual&&!related&&!filter&&!term?<div className="atlasIndex">
+        {TOOL_JOURNEY.map(group=>{
+          const Icon=goals[group.id]?.[0]||Activity;
+          const list=group.tools.map(id=>chosen.find(tool=>tool.id===id)).filter(Boolean);
+          if(!list.length)return null;
+          return <section key={group.id}><h2><Icon size={21}/>{group.title[locale]}</h2>
+            {list.map(tool=><ToolEntry key={tool.id} tool={tool}/>)}
+          </section>
+        })}
+        {chosen.filter(tool=>!TOOL_JOURNEY.some(group=>group.tools.includes(tool.id))).map(tool=><ToolEntry key={tool.id} tool={tool}/>)}
+      </div>:<>
       {chosen.map((tool) => (
         <ToolEntry key={tool.id} tool={tool}
           onRemoved={filter === "saved" ? () => savedFilter.current?.focus() : undefined} />
       ))}
+      </>}
       {!count && (
         <div className={d.recovery}>
           {elsewhere > 0 && <button type="button" onClick={() => recover(query, "")}>

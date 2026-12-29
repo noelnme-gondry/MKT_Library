@@ -45,7 +45,7 @@ export default function AdvancedMarketingAnalysis({ toolId, locale = "ko" }) {
   const displayCurrency = useAppStore((state) => state.displayCurrency);
   const setDisplayCurrency = useAppStore((state) => state.setDisplayCurrency);
   const demo = isDemoData(csvData);
-  const initialConfig = () => ({ raw: csvData?.raw, values: demo ? advancedDemoOptions(toolId) : advancedDefaults(toolId), dirty: false, epoch: 0, cancelled: false });
+  const initialConfig = () => ({ raw: csvData?.raw, values: demo ? advancedDemoOptions(toolId) : toolId === "5-33" && csvData?.reportSubset && csvData?.atlasFunnel ? csvData.atlasFunnel : advancedDefaults(toolId), dirty: false, epoch: 0, cancelled: false });
   const [config, setConfig] = useState(initialConfig);
   // A different raw file is a new study: do not carry randomization/design
   // attestations from a demo or a previous user's dataset into this upload.

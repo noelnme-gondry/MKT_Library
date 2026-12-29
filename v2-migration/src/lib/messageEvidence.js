@@ -57,7 +57,7 @@ const dim = (value) =>
 
 // Match the group even when no query row identifies a particular ad. Never
 // turn a group-level association into a term-to-headline impression join.
-export function queryEvidence(ctx, parsed, previousAd = null) {
+export function queryEvidence(ctx, parsed, previousAd = null, onMatchedTerm = null) {
   const { view, g, plan, t = ko } = ctx;
   const r = view.source,
     target = g.rows[0];
@@ -180,6 +180,8 @@ export function queryEvidence(ctx, parsed, previousAd = null) {
   ];
   const terms = [];
   for (const [term, items] of groupBy(rows, (row) => row.creative)) {
+    // Expose only the validated group/device slice to an in-memory chart, never to the saved decision.
+    onMatchedTerm?.(term, items);
     const [left, right] = sides(items, view.periods);
     const a = stats(left),
       b = stats(right);

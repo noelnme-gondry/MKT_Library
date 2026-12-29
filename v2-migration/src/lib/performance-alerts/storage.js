@@ -46,7 +46,8 @@ export function observeAlertChecks(store, schedule = work => {
     const data = state.csvGroups.efficiency;
     const project = state.projects.find(item => item.id === state.activeProjectId);
     const rules = project?.performanceAlerts || [];
-    if (stopped || state.activeDataGroup !== "efficiency" || !data?.raw?.length || isDemoData(data)
+    // A drill-down may contain only one placement or query, never a new project-wide observation.
+    if (stopped || state.activeDataGroup !== "efficiency" || !data?.raw?.length || data.reportSubset || isDemoData(data)
       || !state.isGroupAnalyzed("5-31") || !state.projectsReady || state.projectSwitching
       || !state.decisionPersistenceEnabled || !hasPaidAccess(state.entitlement) || !rules.some(rule => rule.enabled)) return;
     const configuration = ruleConfiguration(rules);

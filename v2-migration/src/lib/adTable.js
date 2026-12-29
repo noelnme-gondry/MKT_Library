@@ -1,4 +1,7 @@
 import Papa from "papaparse";
+import {parseXlsxFile} from "./data-import/xlsxWorkerClient";
+import {xlsxImportErrorMessage} from "./data-import/xlsxImportPolicy";
+export const AD_ACCEPT=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/tab-separated-values";
 import { assertCsvFileSize } from "./data-import/csvImportPolicy";
 import { decodeCsvBuffer } from "./data-import/decodeCsv";
 import { parseDiagnosisCsv } from "./diagnosisImport";
@@ -46,7 +49,7 @@ function googleFields(headers) {
     Object.entries(columns).map(([k, re]) => [k, headers[keys.findIndex((x) => re.test(x))] || ""]),
   );
   if (
-    !fields.cost ||
+    (!fields.cost && !(fields.campaignStatus && fields.campaign && (fields.clicks || fields.impressions))) ||
     !(fields.result || fields.clicks || fields.impressions) ||
     !(fields.adId || fields.ad || fields.term || fields.group || fields.keyword || fields.campaign || fields.campaignId)
   )
@@ -85,7 +88,7 @@ function iso(value) {
 function preambleDate(rows) {
   for (const line of rows) {
     const parts = line
-      .replaceAll('"', "")
+      .replaceAll('"', "").replace(/\t+$/,"")
       .trim()
       .split(/\s+(?:-|–|—|to|~)\s+|\s*~\s*/);
     if (parts.length === 2) {
@@ -97,17 +100,20 @@ function preambleDate(rows) {
 }
 
 export function parseAdTable(text, locale = "ko") {
-  const str = text.replace(/^\uFEFF/, "");
+  // Exports pasted into a spreadsheet may mix LF and CRLF. Papa otherwise
+  // infers only one record separator and joins neighbouring records.
+  const str = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if(!str.trim())throw new Error(locale==="en"?"This file is empty. Export a header and at least one data row.":"빈 파일이에요. 열 제목과 데이터가 한 행 이상 있는 CSV를 다시 받아주세요.");
   const lines = str.split(/\r?\n/, 12);
   const fail = (ko, en) => {
     throw new Error(locale === "en" ? en : ko);
   };
   for (const [i, line] of lines.entries()) {
-    if (!/(비용|cost)/i.test(line)) continue;
+    if (!/(비용|cost|campaign[ _]*status|캠페인\s*상태)/i.test(line)) continue;
     for (const delimiter of [",", "\t", ";", "|"]) {
       if (!line.includes(delimiter)) continue;
       const headers = Papa.parse(line, { delimiter }).data[0].map((h) => h.trim());
+      if(headers.some(h=>/^(?:amountspent|지출금액)/.test(clean(h))))continue;
       const fields = googleFields(headers);
       if (!fields) continue;
       const parsed = Papa.parse(str.slice(str.split(/\n/, i).reduce((n, x) => n + x.length + 1, 0)), {
@@ -117,6 +123,7 @@ export function parseAdTable(text, locale = "ko") {
       if (parsed.errors.length || headers.includes("") || new Set(headers.map(clean)).size !== headers.length)
         fail("열 제목, 따옴표, 중복 열을 확인해 주세요.", "Check column names, quotes and duplicate columns.");
       const data = parsed.data.slice(1);
+      if(!fields.cost&&!fields.campaignStatus)continue;
       const records = data.filter(
         (row) => !row.some((v, j) => j < 4 && /^(?:total|총계|합계|전체)\s*[:：]/i.test(v.trim())),
       );
@@ -145,6 +152,20 @@ export function parseAdTable(text, locale = "ko") {
 
 export async function readAdFile(file, locale) {
   if(file.size===0)return parseAdTable("",locale);
+  if(/\.(xlsx|xls)$/i.test(file.name||"")){
+    const en=locale==="en";
+    let sheets;
+    try{
+      sheets=await parseXlsxFile(file,{adTable:true});
+    }catch(e){
+      if(e.code==="ad_precision")throw Error(en?"Long numeric IDs may lose precision. Download as CSV.":"긴 숫자 ID가 엑셀에서 바뀌었을 수 있어요. CSV로 다시 받으세요.");
+      throw Error(xlsxImportErrorMessage(e.code,locale));
+    }
+    if(sheets.length!==1)throw Error(en?"Use one populated sheet. Download only the report tab as CSV.":"데이터가 있는 시트 한 개가 필요해요. 보고서 탭만 CSV로 받으세요.");
+    const rows=sheets[0].rows;
+    const text=Papa.unparse(rows,{newline:"\n",header:false,delimiter:"\t"});
+    return parseAdTable(text,locale);
+  }
   assertCsvFileSize(file.size);
   const buffer =
     typeof file.arrayBuffer === "function"
@@ -198,6 +219,7 @@ export function googleSource(parsed, options, t = (k) => k) {
     groupBy: level === "campaign" ? "campaign" : "creative",
   };
   const fail = (ko, en) => ({ ...result, reason: t(ko, en) });
+  if(!f.cost) return fail("비용 열이 없어 건당 비용은 계산할 수 없어요.", "Cost per outcome needs the Cost column.");
   if (!f.result && !f.clicks) return fail("클릭수 또는 전환수 열을 포함하세요.", "Include Clicks or Conversions.");
   if (f.action)
     return fail(

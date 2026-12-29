@@ -19,6 +19,18 @@ import { useAppStore } from "@/store/useDataStore";
 export default function useExampleLink(run) {
   const ran = useRef(false);
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS !== "1" || typeof run !== "function") return;
+    const activate = (e) => {
+      const s = useAppStore.getState();
+      if (e.defaultPrevented || e.detail !== s.currentRouteId || s.csvData?.raw?.length ||
+        !useAppStore.persist.hasHydrated() || s.projectSwitching) return;
+      e.preventDefault();
+      run("example_link");
+    };
+    window.addEventListener("atlas:example", activate);
+    return () => window.removeEventListener("atlas:example", activate);
+  }, [run]);
+  useEffect(() => {
     if (ran.current || typeof run !== "function" || typeof window === "undefined") return undefined;
     if (!isExampleUrl(window.location.search)) return undefined;
     const target = resolvePathToId(window.location.pathname);

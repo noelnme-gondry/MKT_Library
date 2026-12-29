@@ -96,12 +96,12 @@ export function MonitorEntry({ home = false, wide = false, view = null, compact 
   if (shelf) {
     const google = isGoogleReport(state.pending);
     return (
-      <section className={d.shelf} aria-label={alertTitle(t)}>
+      <section data-monitor-index="" className={d.shelf} aria-label={alertTitle(t)}>
         <h2><Activity size={18} aria-hidden="true" />{alertTitle(t)} · Meta</h2>
-        <p>{t(
+        {process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"?<span>{t("일별 CSV · 14일 이상 · 결과당 비용","Daily CSV · 14+ days · cost per result")}</span>:<p>{t(
           "구매 등 한 가지 결과로 메타 일별 CSV를 14일 이상 준비하세요. 결과당 비용은 지출 ÷ 결과 건수예요.",
           "Use at least 14 days of daily Meta data for one outcome, such as purchases. Cost per result is spend divided by results.",
-        )}</p>
+        )}</p>}
         <small>{t(
           "기본 경보 조건은 최근 3일 모두 같은 요일 기준보다 " + defaults.threshold + "% 이상 높고, 최근·기준 구간 각각 " + minResults + "건 이상이에요.",
           "Default alert requires all 3 days at least " + defaults.threshold + "% above their weekday benchmarks and " + minResults + "+ results in each period.",

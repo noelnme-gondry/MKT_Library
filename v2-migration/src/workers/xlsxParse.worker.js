@@ -9,10 +9,12 @@ import {
 
 globalThis.onmessage = (event) => {
   try {
+    const adTable = event.data?.adTable===true;
     const workbook = XLSX.read(event.data?.arrayBuffer, {
       type: "array",
       dense: true,
       cellFormula: false,
+      cellDates:adTable,
       cellHTML: false,
       cellStyles: false,
       cellNF: false,
@@ -35,11 +37,28 @@ globalThis.onmessage = (event) => {
       if (cellCount > remainingCells) {
         throw new XlsxImportPolicyError("xlsx_too_many_cells");
       }
+      if(adTable){
+        // Preserve the report caption, empty cells and positional headers.
+        // Calendar dates in spreadsheets are local days, not UTC instants.
+        for(const row of table){
+          for(let i=0;i<row.length;i++){
+            const cell=row[i];
+            if(cell instanceof Date)row[i]=[cell.getFullYear(),cell.getMonth()+1,cell.getDate()].map(v=>String(v).padStart(2,"0")).join("-");
+            else if(typeof cell==="number"&&Math.abs(cell)>=1e15)throw new XlsxImportPolicyError("ad_precision");
+          }
+        }
+      }
       const [sanitized] = sanitizeWorkbookTables(
         [{ name, table }],
         { ...XLSX_IMPORT_LIMITS, maxCellsTotal: remainingCells },
       );
       remainingCells -= cellCount;
+      if(adTable){
+        if(sanitized.table.length>XLSX_IMPORT_LIMITS.maxRowsPerSheet+1)
+          throw new XlsxImportPolicyError("xlsx_too_many_rows");
+        if(sanitized.table.length)sheets.push({name:sanitized.name,rows:sanitized.table});
+        continue;
+      }
       const sheet = { name: sanitized.name, ...tableToRecords(sanitized.table) };
       if (sheet.raw.length > XLSX_IMPORT_LIMITS.maxRowsPerSheet) {
         throw new XlsxImportPolicyError("xlsx_too_many_rows");

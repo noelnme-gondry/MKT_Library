@@ -1346,6 +1346,7 @@ export default function CampaignPvm({ domain = "performance", locale = "ko" } = 
 
         {ready ? <>
           <ResultActionCard
+            visualData={ready ? {channel:cache.layer1,campaigns:cache.layer2,creatives:cache.layer3,unit:/ROAS/i.test(ml)?"rate":"money"} : null}
             coreFigure={ready && isVisible("fig.mixRate") && <><ToolCoreFigure embedded
               figure={mixRateFigure({
                 rows: (cache.layer1 || []).map((e) => ({ entity: e.key || unspec, mix: e.mix, rate: e.rate, contribution: e.contribution })),

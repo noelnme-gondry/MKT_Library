@@ -384,7 +384,7 @@ export default function BrandCampaignIncrementality({ locale = "ko" }) {
 
     {hasData && <CausalDesignCheck design={design} locale={locale} />}
     {result?.ok && <section className="block brand-its-result" id="brand-its-result">
-      <ResultActionCard
+      <ResultActionCard visualData={result}
         coreFigure={<div className="brand-its-chart">
           <div className="brand-cost-inline" data-currency-scope="declare" data-design-exempt="nested: cost source and currency form one compact editable input group (product-ssot purpose grouping)">
             <label className="brand-cost-inline__column">

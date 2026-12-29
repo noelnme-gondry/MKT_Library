@@ -264,7 +264,9 @@ export function evaluateEligibility({ mapping = {}, canonicalData, toolId, diagn
   const missing = missingFields(required, mapped);
   // Control/Test is a label. A zero conversion count is a valid observation.
   // Only the denominator is subject to the generic all-zero quality warning.
-  const metricKeys = toolId === "5-4" ? ["denominator"] : requiredMetricKeys(required, mapped, records);
+  // The brand campaign on/off column is a categorical assignment, not an outcome.
+  const metricKeys = toolId === "5-4" ? ["denominator"] : requiredMetricKeys(required, mapped, records)
+    .filter(key => toolId !== "5-24" || key !== "campaign_on");
   const quality = buildDataQualityReport(canonicalData, { metricKeys, requiresDate: analysisRequiresDate(toolId) });
   const vifPanel = toolId === "5-25" ? buildVifSpendPanel(records.map((record) => ({
     date: record.date,

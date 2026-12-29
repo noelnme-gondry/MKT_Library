@@ -1,9 +1,12 @@
 "use client";
 import { useEffect, useMemo, useState, useRef } from "react";
+import {ArticleCase} from "../atlas/Scout";
+import {caseSelection,originTarget} from "../atlas/scoutModel";
 import BlogPracticeLink from "@/components/blog/BlogPracticeLink";
 import { restorePracticeButtons } from "@/lib/blogPracticeReturn";
 import { ArrowRight, ArrowUpRight, ChevronRight, FileUp, FileSpreadsheet, Download, Play, Check } from "lucide-react";
-import {readAdFile,parseAdTable,googleSource} from "@/lib/adTable";
+import {exportSnapshot} from "../atlas/exportModel";
+import {AD_ACCEPT,readAdFile,parseAdTable,googleSource} from "@/lib/adTable";
 import { GoogleGuide,GoogleDemo } from "./GoogleGuide";
 import { inspectMeta, objectiveName } from "@/lib/metaReport";
 import { available, describeFile, firstRead, nextExport, pendingMeta, practice, practiceCsv } from "@/lib/metaFirst";
@@ -87,6 +90,7 @@ export function Upload({ previous, children, style = s.primary, quick=false, rev
     try {
       const parsed = await readAdFile(file, locale);
       const pending = pendingMeta(parsed, file.name, t);
+      if(!reviewId&&process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1")exportSnapshot(pending,t);
       if (reviewId) {
         const source = parsed.google ? googleSource(parsed,pending,t) : inspectMeta(parsed,pending,t);
         if (!source?.readRows?.length) throw Error(source?.reason || t("비교할 광고 데이터를 찾지 못했어요. 원본의 열 제목과 비용·성과 열을 확인하세요.","No comparable rows. Check the original headers, spend and outcome."));
@@ -123,7 +127,7 @@ export function Upload({ previous, children, style = s.primary, quick=false, rev
         hidden
         type="file"
         ref={pick}
-        accept=".csv,.tsv,text/csv,text/tab-separated-values"
+        accept={AD_ACCEPT}
         aria-label={t("광고 보고서 파일", "Ad report file")}
         onChange={(e) => {
           load(e.target.files);
@@ -144,7 +148,7 @@ export function Upload({ previous, children, style = s.primary, quick=false, rev
     </div>
   );
 }
-function openReport(pending, previous, { state, path, show, t, plus }, exampleButton) {
+function openReport(pending, previous, { state, path, show, t, plus }, exampleButton, selection) {
   if (previous?.sampleUpload && !pending.sampleUpload) pending.fromExample = true;
   if (previous && !pending.parsed.google && !previous.parsed.google) {
     pending.before = describeFile(previous, t);
@@ -155,6 +159,7 @@ function openReport(pending, previous, { state, path, show, t, plus }, exampleBu
     }
   }
   show({
+    ...(process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1" ? (selection ? {atlas:selection} : originTarget(pending,path)) : {}),
     screen: "input",
     pending,
     tab: "file",
@@ -331,7 +336,7 @@ function AssetPractice({slug, locale, t, children}) {
 export function MetaStart({ home }) {
   const lab=useLab();
   const { t, start, input, discovery,plus,article,desk,coach,action } = lab;
-  const loadLabel=action?t("메타·구글 CSV 열기","Open Meta or Google CSV"):t("메타 CSV 바로 열기","Open a Meta CSV");
+  const loadLabel=process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"&&action?t("메타·구글 CSV · Excel 열기","Open Meta or Google CSV · Excel"):action?t("메타·구글 CSV 열기","Open Meta or Google CSV"):t("메타 CSV 바로 열기","Open a Meta CSV");
   const track=useJourney();
   const stage=action?"reel":"daily";
   const mark=useMemo(()=>{
@@ -391,19 +396,29 @@ export function MetaStart({ home }) {
         </details>
       </AssetPractice>
     </div>;
+    if(coach&&!home&&process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1")return <div ref={entry}>{returning}
+      <ArticleCase lab={lab} topic={topic} guides={guides} links={<>{practiceLinks}{examples}</>}
+        upload={<Upload quick>{loadLabel}</Upload>} open={(p,row,node)=>{
+          track("guided_example_started",p.parsed.google?"google":"reel","demo");
+          openReport(p,null,lab,node,caseSelection(p,row,t));
+        }}/>
+    </div>;
     if(coach&&!home) return <div ref={entry}>
       {returning}
-      <aside className={fresh.inline} aria-label={t("이 글을 내 광고에 적용하기","Apply this article")}>
+      <aside data-post-chart="" className={fresh.inline} aria-label={t("이 글을 내 광고에 적용하기","Apply this article")}>
         <div className={fresh.inlineIntro}>
           <strong>{topic==="ad-performance-diagnosis"?t("내 광고에선 어디서부터 단가가 올랐을까?","Where did my costs rise?"):heading}</strong>
           {action ? chart(true) : <p>{t("메타 CSV 한 장으로 광고별 차이를 보세요.","Compare ads from one Meta CSV.")}</p>}
         </div>
         <Upload quick>{loadLabel}</Upload>
         <div className={fresh.inlineLinks}>
-          <small>{t("로그인 없이 이 브라우저에서만 분석해요.","No sign-in. Your file stays in this browser.")}</small>
-          {practiceLinks}
-          {guides}
-          {examples}
+          {process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"?<>
+            {practiceLinks}
+            <details><summary>{t("추가 예시·CSV 받는 법","More samples & export help")}</summary>{guides}{examples}</details>
+          </>:<>
+            <small>{t("로그인 없이 이 브라우저에서만 분석해요.","No sign-in. Your file stays in this browser.")}</small>
+            {practiceLinks}{guides}{examples}
+          </>}
         </div>
       </aside>
     </div>;

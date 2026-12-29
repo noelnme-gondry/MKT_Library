@@ -1,4 +1,5 @@
 "use client";
+import Workspace from "../atlas/Workspace";
 import { CountFilter } from "./VisualEvidence";
 
 import { usePlanWarning } from "./DraftStatus";
@@ -132,10 +133,14 @@ function Directory({ posts, previous, remember }) {
           {posts ? "PLAYBOOK" : "TOOLKIT"} / {entries.length}
         </p>
         <h1>
-          {posts
+          {posts&&process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"?t("마케팅 분석 가이드","Marketing guides"):posts
             ? t("읽으면서 내 숫자로 확인하기", "Read and try it with your data")
             : t("어떤 분석이 필요한가요?", "Find your next analysis")}
         </h1>
+        {posts&&process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"&&!query&&!group&&!topic&&<nav className="scReads">
+          {[["ad-performance-diagnosis",t("단가가 올랐다면","When acquisition gets expensive")],["ad-creative-testing",t("소재를 바꿀 때","When to refresh an ad")],["budget-allocation-tool-guide",t("예산을 옮기기 전","Before shifting spend")]].map(([slug,text])=>
+           <Link key={slug} href={href("/blog/"+slug)}>{text}<span aria-hidden="true">↗</span></Link>)}
+        </nav>}
         <div className={s.findPosts}>
         <label className={s.search}>
           <Search size={20} />
@@ -181,7 +186,7 @@ function Directory({ posts, previous, remember }) {
           </button>
         )}
         {visible.map((e) => (
-          <Link prefetch={false} key={e.id} className={s.item} href={href(e.href)}
+          <Link prefetch={false} key={e.id} className={s.item} data-atlas-post="" href={href(e.href)}
             ref={resume?.id === e.id ? lastLink : null}
             onClick={posts ? (event) => {
               if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -277,6 +282,17 @@ export default function Preview({ children, locale, posts, tools }) {
     entry: <ArticleEntry mode={mode} slug={article?.slug} />,
     article,
   };
+  if(process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1"){
+    const legacy=<main id="main-content" className={s.page} tabIndex={-1}>{board?<QuestionBoard/>:<Lab reading={<ReadingList/>}/>}</main>;
+    return <GuidedContext.Provider value={value}>
+      <Workspace localePath={localePath} switchLanguage={switchLanguage} legacy={legacy}>
+       {board?<QuestionBoard/>:article?<div className={s.reader} data-mode={mode} data-case={article.slug==="ad-performance-diagnosis"?"yes":undefined}>{children}</div>
+       :path==="/start"?<CompanyLibrary key={locale}/>:path==="/blog"?<Directory key={path} posts={posts} previous={blogReturn} remember={rememberBlog}/>
+       :<>{children}<VideoTutorialHelp locale={locale}/><ConsentBanner locale={locale}/><Footer/></>}
+      </Workspace>
+      {full&&!article&&<><ProjectContinuationGate locale={locale}/><SubscriptionPurchasePrompt/></>}
+    </GuidedContext.Provider>
+  }
   const toggle = (
     <div className={s.toggle} role="group" aria-label={t("화면 비교", "Compare versions")}>
       {[false, true].map((v) => (

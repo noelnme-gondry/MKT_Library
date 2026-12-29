@@ -1000,6 +1000,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     <div className="tab-pane active" id="tab-creative">
       {/* 결론이 맨 위다. 도구 소개는 제목 줄이 하고, 해석 한계는 결과 끝에 둔다(product-ssot §1.1c 4단계). */}
       <ResultActionCard
+        visualData={domain !== "content" ? { dailyInput:analysis.cleanRows } : null}
         coreFigure={domain !== "content" && <ToolCoreFigure embedded
           figure={statusFigure}
           statusGroups={creativeBuckets({ fatigue, alerts:fatigueAlerts, isReviewable:item=>item.qualityStatus==="reviewable" })}

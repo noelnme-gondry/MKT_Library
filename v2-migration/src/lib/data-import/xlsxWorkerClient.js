@@ -4,7 +4,7 @@ import {
   assertXlsxFileSize,
 } from "./xlsxImportPolicy";
 
-export async function parseXlsxFile(file, { signal } = {}) {
+export async function parseXlsxFile(file, { signal, adTable=false } = {}) {
   signal?.throwIfAborted();
   const fileSize = Number.isFinite(file?.size) ? file.size : null;
   if (fileSize != null) assertXlsxFileSize(fileSize);
@@ -46,7 +46,7 @@ export async function parseXlsxFile(file, { signal } = {}) {
       reject(new XlsxImportPolicyError("xlsx_parse_failed"));
     };
     try {
-      worker.postMessage({ arrayBuffer }, [arrayBuffer]);
+      worker.postMessage(adTable ? { arrayBuffer, adTable } : { arrayBuffer }, [arrayBuffer]);
     } catch {
       cleanup();
       reject(new XlsxImportPolicyError("xlsx_parse_failed"));

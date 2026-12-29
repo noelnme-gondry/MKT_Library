@@ -25,6 +25,7 @@ import { reportInputStamp } from "@/lib/reports/reportInput";
 import { encodeSharePayload, shareUrlFromPayload } from "@/lib/decisionShare";
 import { localizedTool } from "@/lib/toolConnections";
 import DownloadHub from "@/components/ds/DownloadHub";
+import { VisualResult } from "../atlas/Explorer";
 import { AnalysisExportProvider } from "@/lib/analysis-export/AnalysisExportContext";
 import { buildAnalysisExportPayload } from "@/lib/analysis-export/exportContract";
 import ResultChange from "./ResultChange";
@@ -101,6 +102,7 @@ export default function ResultActionCard({
   analysisBasis = true,
   reportBlock = null,
   workbookExport = null,
+  visualData = null,
   scopeEvidence = null,
   // 다운로드 설정(lib/analysis-export/exportOptions) — PNG 머리글·보고서 구획·파일 이름. 없으면 기존 동작.
   exportOptions: explicitExportOptions = null,
@@ -321,6 +323,9 @@ export default function ResultActionCard({
   );
   return (
     <AnalysisExportProvider value={canExportWorkbook ? analysisExport : null}>
+    {process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1" && toolId!=="5-31" &&
+      <VisualResult id={toolId} lang={locale} source={dataSource} state={resultState} visual={visualData} report={coreFigure?.props?.report} scope={resultScope}
+        {...{csvData,headline,workbookExport,stats}}/>}
     <section ref={cardRef} data-mobile-task=".result-action-card" className={`result-action-card ${tone}`} style={style} aria-labelledby={headline ? headingId : undefined} aria-label={!headline && typeof resolvedTitle === "string" ? resolvedTitle : undefined}>
       <div className="result-action-card__head">
         <span className="result-action-card__signal" aria-hidden>{t.icon}</span>

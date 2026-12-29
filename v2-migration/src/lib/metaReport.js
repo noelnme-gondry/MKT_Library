@@ -21,7 +21,13 @@ const isLink = (v) => /^(actions:)?(linkclicks?|링크클릭|링크클릭수)$/.
 export function objectiveName(code, t) {
   const key = norm(code).replace(/^actions:/, "");
   if (isLink(key)) return t("링크 클릭", "Link clicks");
-  if (key === "postengagement") return t("게시물 참여", "Post engagement");
+  if (key === "profilevisitview") return t("프로필 방문", "Profile visits");
+  if (key === "videothruplaywatchedactions") return t("ThruPlay 조회", "ThruPlay views");
+  if (key === "like") return t("좋아요", "Likes");
+  if (key === "reach") return t("도달", "Reach");
+  if (key === "adrecalllift") return t("광고 상기도 상승 추정", "Estimated ad recall lift");
+  if (key === "messagingconversationsstarted") return t("시작한 메시지 대화", "Messaging conversations started");
+  if (key === "postengagements" || key === "postengagement") return t("게시물 참여", "Post engagement");
   if (key === "videoview") return t("동영상 조회", "Video views");
   if (key === "offsiteconversion.fbpixelviewcontent") return t("웹사이트 콘텐츠 조회", "Website content views");
   if (key === "offsiteconversion.fbpixelcompleteregistration") return t("웹사이트 가입 완료", "Website registrations");
@@ -33,13 +39,13 @@ export function objectiveName(code, t) {
   )
     return t("구매", "Purchases");
   if (
-    /^(leadgen\.other|lead|leads|offsiteconversion\.fbpixellead|onsiteconversion\.leadgrouped|잠재고객|잠재고객확보)$/.test(
+    /^(leadgen\.other|metaleads|lead|leads|offsiteconversion\.fbpixellead|onsiteconversion\.leadgrouped|잠재고객|잠재고객확보)$/.test(
       key,
     )
   )
     return t("잠재 고객", "Leads");
   if (/^(mobileappinstall|appinstall|appinstalls|앱설치)$/.test(key)) return t("앱 설치", "App installs");
-  if (/^(landingpageview|landingpageviews|랜딩페이지조회)$/.test(key))
+  if (/^(omnilandingpageview|landingpageview|landingpageviews|랜딩페이지조회)$/.test(key))
     return t("랜딩 페이지 조회", "Landing page views");
   if (generic(code)) return t("결과", "Results");
   return code;
