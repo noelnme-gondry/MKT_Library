@@ -1,0 +1,529 @@
+.inline.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 24px;
+  background: #e7f1e7;
+  border-radius: 14px;
+  padding: 20px 24px;
+}
+.inline .inlineIntro strong {
+  font-size: clamp(19px, 1.75vw, 23px);
+  color: var(--dark);
+  line-height: 1.35;
+  display: block;
+  letter-spacing: -0.04em;
+}
+.inline .inlineIntro p {
+  font-size: 15px;
+  margin: 6px 0 0;
+  line-height: 1.52;
+  color: var(--dim);
+}
+.inline.inline > [data-drag] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  background: var(--paper);
+  padding: 10px;
+  min-width: 0;
+  border: 1px dashed #8aab9b;
+  border-radius: 10px;
+}
+.assetPractice {
+  display: grid;
+  gap: 6px;
+  text-align: center;
+}
+.assetPractice > button,
+.assetPractice > a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  white-space: normal;
+  line-height: 1.4;
+}
+.assetPractice > a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: 14px;
+}
+.inline.inline > [data-drag="true"] {
+  background: #c8f79a;
+}
+.inline.inline > [data-drag] p {
+  grid-column: 1/-1;
+}
+.inline.inline > [data-drag] textarea {
+  border: 0;
+  font-size: 14px;
+  min-height: 50px;
+  padding: 3px;
+  line-height: 1.5;
+  margin: 0;
+  resize: none;
+  background: none;
+}
+.inline.inline > [data-drag] textarea::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+.inlineLinks {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 3px 18px;
+  flex-wrap: wrap;
+  border-top: 1px solid #c8daca;
+  padding-top: 8px;
+}
+.inline .inlineLinks > small {
+  font-size: 14px;
+  color: var(--dim);
+  margin: 0 auto 0 0;
+}
+.inline .inlineLinks > button,
+.inline .inlineLinks > details {
+  border: none;
+  margin: 0;
+  background: none;
+  padding: 0;
+  color: var(--green);
+  font-size: 14px;
+}
+.inline .inlineLinks > details[open] {
+  flex-basis: 100%;
+}
+.inline .inlineLinks > details > summary {
+  line-height: 40px;
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  .inline.inline {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+    gap: 10px;
+  }
+  .inlineLinks {
+    gap: 0 14px;
+  }
+  .inline .inlineLinks > small {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 540px) {
+  .inline.inline > [data-drag] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .inline.inline > [data-drag] textarea {
+    text-align: center;
+  }
+  .inline .inlineLinks > details > summary {
+    line-height: 1.5;
+    padding: 8px 0;
+  }
+}
+.wrap .rule summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: #c8f79a;
+}
+.wrap .rule small {
+  display: block;
+  margin-top: 7px;
+}
+.drivers {
+  border-top: 1px solid #b0cab9;
+  padding-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+.drivers .row {
+  font-size: 15px;
+}
+.wrap,
+.more,
+.follow,
+.save,
+.compared,
+.caution,
+.lens,
+.focus {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.wrap {
+  gap: 22px;
+}
+.wrap .focus {
+  padding: clamp(18px, 2.5vw, 30px);
+  border-radius: 18px;
+  background: var(--dark);
+  color: #f5fbf7;
+  gap: 12px;
+}
+.wrap .focus .rule {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.wrap .focus .rule summary {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wrap .focus .rule[open] summary svg {
+  transform: rotate(180deg);
+}
+.wrap .focus .rule .chart {
+  margin: 10px 0;
+}
+.wrap .focus label {
+  color: #f5fbf7;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.wrap .focus label select {
+  width: auto;
+  max-width: min(300px, 50vw);
+  margin: 0;
+}
+.wrap .guide {
+  margin: 0;
+}
+.row,
+.actions,
+.returning,
+.compareRow,
+.segments,
+.eyebrow,
+.guide summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.row,
+.returning {
+  justify-content: space-between;
+}
+.row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.row label,
+.follow label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.wrap .row select,
+.follow select {
+  font: inherit;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 5px 10px;
+  min-width: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--dark);
+  border: 1px solid var(--line);
+}
+.eyebrow.eyebrow {
+  font-size: 14px;
+  font-weight: 600;
+  gap: 7px;
+  color: var(--green);
+}
+.focus .eyebrow {
+  color: #c8f79a;
+}
+.wrap .focus h2,
+.wrap .compared h2 {
+  font-size: clamp(25px, 3vw, 37px);
+  color: inherit;
+  line-height: 1.35;
+  margin: 0;
+  text-wrap: pretty;
+}
+.wrap .focus p,
+.wrap .focus small {
+  color: #e3f0ec;
+  margin: 0;
+  line-height: 1.62;
+}
+.wrap .focus p {
+  font-size: clamp(16px, 1.6vw, 18px);
+  max-width: 52em;
+}
+.wrap .focus small {
+  color: #c6dad3;
+  font-size: 14px;
+}
+.metrics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block: 1px solid #42695e;
+  padding: 18px 0;
+}
+.metrics > div,
+.compareRow > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  align-content: start;
+}
+.focus .metrics strong,
+.compared strong {
+  font-size: clamp(21px, 2.3vw, 30px);
+  letter-spacing: -0.03em;
+  color: #c8f79a;
+  line-height: 1.3;
+}
+.focus .chart {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 26px;
+}
+.chart figcaption {
+  grid-column: 1/-1;
+  font-size: 14px;
+  color: #c6dad3;
+}
+.line {
+  min-width: 0;
+  font-size: 15px;
+}
+.rail {
+  height: 8px;
+  background: #40665c;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-top: 7px;
+}
+.rail i {
+  display: block;
+  height: 100%;
+  background: #9cc8bd;
+  border-radius: inherit;
+}
+.rail i[data-main="true"] {
+  background: #c8f79a;
+}
+.actions {
+  gap: 8px 18px;
+}
+.wrap .actions button,
+.returning button {
+  line-height: 1.4;
+}
+.wrap .save,
+.returning,
+.wrap .compared,
+.caution,
+.lens {
+  padding: clamp(16px, 2.4vw, 26px);
+  background: #e6f1e6;
+  border-radius: 14px;
+  gap: 10px;
+}
+.returning > div {
+  flex: 1 1 390px;
+  min-width: 0;
+}
+.returning b {
+  font-size: 20px;
+}
+.returning p,
+.wrap .save p,
+.wrap .compared p,
+.wrap .lens p,
+.wrap .caution p {
+  font-size: 16px;
+  color: var(--dim);
+  line-height: 1.6;
+  margin: 0;
+}
+.wrap .save h3,
+.wrap .caution h3,
+.wrap .more h3 {
+  font-size: clamp(19px, 2vw, 23px);
+  margin: 0;
+  line-height: 1.4;
+}
+.wrap .save input {
+  background: white;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  border: 1px solid #b1c8b9;
+  padding: 10px 13px;
+  border-radius: 9px;
+  min-height: 46px;
+}
+.compareRow {
+  padding: 10px 0;
+}
+.compareRow > span {
+  flex: 1;
+  font-size: 14px;
+}
+.compared strong {
+  color: var(--green);
+}
+.wrap .caution {
+  background: #fff4dd;
+}
+.wrap .lens {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.wrap .segments {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--wash);
+}
+.wrap .segments button {
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+.wrap .segments button[aria-pressed="true"] {
+  background: var(--dark);
+  color: white;
+}
+.wrap .guide {
+  border-block: 1px solid var(--line);
+  padding: 8px 0;
+}
+.wrap .guide > summary {
+  display: flex;
+  color: var(--dark);
+  cursor: pointer;
+  flex-wrap: nowrap;
+  min-height: 44px;
+}
+.wrap .guide > summary svg:last-child {
+  margin-left: auto;
+}
+.guide[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.practice.practice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 8px;
+}
+.inline .practice {
+  margin: 0;
+}
+.practice.practice > button {
+  margin: 0;
+  color: var(--green);
+  background: transparent;
+  border: none;
+  font-size: 14px;
+  min-height: 44px;
+  padding: 4px 0;
+  text-align: left;
+  justify-content: flex-start;
+}
+.practice.practice > button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 660px) {
+  .wrap {
+    gap: 16px;
+  }
+  .focus .chart,
+  .metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metrics {
+    gap: 9px;
+    padding: 13px 0;
+  }
+  .metrics > div {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .metrics small {
+    text-align: right;
+    grid-column: 1/-1;
+  }
+  .wrap .focus {
+    gap: 12px;
+  }
+  .wrap .actions > * {
+    width: 100%;
+  }
+  .wrap .save input {
+    flex-basis: 100%;
+  }
+  .compareRow {
+    align-items: start;
+    flex-direction: column;
+  }
+  .compareRow > svg {
+    transform: rotate(90deg);
+  }
+  .wrap .row label,
+  .wrap .row select {
+    width: 100%;
+  }
+}
+
+.compared h2[data-comparison-heading] {
+  font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.4;
+  letter-spacing: -.02em;
+  color: var(--green);
+}
+.compared h3 {
+  font-size: clamp(18px,2vw,22px);
+  line-height: 1.4;
+}
+.compared .planNote {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--dim);
+  white-space: pre-line;
+}
+.save .actions textarea {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  min-height: 94px;
+  padding: 10px 12px;
+  border: 1px solid #93afa2;
+  border-radius: 8px;
+  background: white;
+  color: var(--fg);
+  resize: vertical;
+}
+.follow, .save, .returning {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.returning label, .returning select, .follow label, .follow select {
+  min-width: 0;
+  max-width: 100%;
+}

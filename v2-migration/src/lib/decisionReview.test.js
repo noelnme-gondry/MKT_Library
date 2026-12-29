@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
+import { findToolGoal } from "@/lib/decisionGoals";
 import {
   DECISION_ACTION_KINDS,
   DECISION_REVIEW_COLUMNS,
@@ -376,4 +377,17 @@ describe("v10 후속 검토 모드는 선언을 먼저 본다", () => {
   it("계산 가능한 목표는 재실행으로 강등되지 않는다", () => {
     expect(decisionReviewFollowUpMode({ goalMetric: "cpa", metric: "CPA" })).toBe("period_setup");
   });
+});
+
+it.each([
+  ["rerun:incremental_lift","Incremental lift","100%"],
+  ["rerun:iroas","iROAS (×)","1.0005×"],
+  ["rerun:incremental_conversions","Incremental conversions (count)","200"],
+])("keeps the original holdout goal, unit and manual rerun on a saved CSV round trip (%s)",(goalMetric,metric,baseline)=>{
+  const record={toolId:"5-23",locale:"en",goalMetric,metric,baseline,action:"Rerun the holdout"};
+  const csv=serializeDecisionReviewCsv([record]);
+  const [restored]=normalizeDecisionReviewRows(Papa.parse(csv,{header:true,skipEmptyLines:true}).data);
+  expect(restored).toMatchObject(record);
+  expect(findToolGoal(record.toolId,goalMetric,"en")).toMatchObject({label:metric,scorable:false});
+  expect(decisionReviewFollowUpMode(restored)).toBe("rerun_manual");
 });

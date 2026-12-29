@@ -29,6 +29,7 @@ import { OPERATIONS_HOLDS } from "@/lib/operations/operationsBrief";
 import { operationsPlanRange, planOperationsScenario } from "@/lib/operations/operationsScenario";
 import { buildOperationsHistory } from "@/lib/operations/changeHistory";
 import { operationsCreativeSignals } from "@/lib/operations/operationLoop";
+import { VisualResult } from "../atlas/Explorer";
 import OperationsActionLoop from "./OperationsActionLoop";
 import { operationsInputEvidence } from "@/lib/operations/operationsEvidence";
 import OperationsPlanBoard from "./OperationsPlanBoard";
@@ -153,7 +154,8 @@ export function OperationsResults({ initialChangeLimit = .2, csvData, sourceRows
       ...bundle.evidence.metrics.map(row => [row.id, metric, row.unit, row.value ?? "", row.dependencies.map(input => input.key).join(" · "), row.reason || ""]) ] },
   ], method: { name: "operations-brief", version: "1", assumptions: [`Budget mode: ${plan.mode}; plan period: ${plan.planRange.start}–${plan.planRange.end}; source: ${brief.sourceGrain}; curve observations: ${brief.grain}. Historical curves with recent exponential weights (14-day half-life), automatic regime selection; changes capped within observed/safe spend range. Execution amounts are daily equivalents.`], limitations: [...notes, "Model predictions are conditional, not guaranteed or causal gains.", ...holdMessages] } });
 
-  return <OperationsActionLoop brief={brief} plan={plan} history={bundle.history} signals={bundle.signals} rows={bundle.rows} {...{ metric, currency, locale, isDemo, view, setView }}
+  return <>{process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1" && <VisualResult id={OPERATIONS_TOOL_ID} lang={locale} csvData={csvData} source={isDemo?"demo":"csv"} state={brief.recentObservations?"ready":"insufficient"} workbookExport={workbookExport} headline={holdMessages[0]||tr("조정안은 과거 자료로 추정한 값입니다.","Plans are estimates based on past observations.")}/>}
+    <OperationsActionLoop brief={brief} plan={plan} history={bundle.history} signals={bundle.signals} rows={bundle.rows} {...{ metric, currency, locale, isDemo, view, setView }}
     overview={chooseReview => <><OperationsPlanBoard rows={recommendationRows} {...{ brief, plan, options, money, pct, outcomeName, metricName, locale, holdMessages, metric, currency, isDemo }} signals={bundle.signals} today={localToday()} sourceThrough={bundle.history.end || bundle.history.dates.at(-1) || ""} onChange={changeOptions} selected={campaign?.id} onSelect={setSelected} busy={replanning} />
       <OperationsDecisionEvidence {...{ brief, plan, campaign, creative, setSelected, setCreativeSelection, metricName, outcomeName, currency, locale, periods, isDemo, money, number, pct, chooseReview }} signals={bundle.signals} />
       <ModalDialog open={dataOpen} onClose={() => setDataOpen(false)} ariaLabel={tr("입력·상세 데이터", "Inputs and detailed data")} overlayClassName="tutorial-overlay" panelClassName="decision-editor-panel"><h2>{tr("입력과 지표 계산", "Inputs and metric calculations")}</h2><OperationsMetricEvidence inDialog evidence={bundle.evidence} {...{ currency, locale }} onInspectMapping={onInspectMapping ? () => { setDataOpen(false); onInspectMapping(); } : undefined} /><button type="button" className="btn ghost" onClick={() => setDataOpen(false)}>{tr("닫기", "Close")}</button></ModalDialog></>}
@@ -204,7 +206,7 @@ export function OperationsResults({ initialChangeLimit = .2, csvData, sourceRows
         </div>
       </section>
       <AnalyzingOverlay show={replanning} title={tr("예산 조정안 계산 중…", "Calculating budget adjustment…")} />
-    </div>} />} />;
+    </div>} />} /></>;
 }
 
 

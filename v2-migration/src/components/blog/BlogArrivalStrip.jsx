@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { blogEvidenceFor } from "@/lib/blogEvidence";
 import Link from "next/link";
+import { requestPracticeReturn } from "@/lib/blogPracticeReturn";
 import { useAppStore } from "@/store/useDataStore";
 import { scheduleDataPrepFocus } from "@/lib/dataPrepFocus";
 import { productEventKey, trackProductEvent, trackProductEventOnce } from "@/lib/analytics";
@@ -75,7 +76,7 @@ export default function BlogArrivalStrip({ routeId, locale = "ko" }) {
     <div className="blog-arrival__actions">
       {evidence && <EvidenceLink target={evidence} slug={arrival.slug} routeId={routeId} locale={locale} />}
       {state === "demo" && <button type="button" className="btn" onClick={useMine}>{en ? "Use my CSV" : "내 CSV로 바꾸기"}</button>}
-      <Link className="blog-arrival__back" href={href} onClick={() => trackProductEvent("blog_arrival_action", { content_slug: arrival.slug, content_type: "blog", tool_id: routeId, placement: "blog_arrival", state: "back_to_article", locale })}>{en ? "Back to the article" : "글로 돌아가기"}</Link>
+      <Link className="blog-arrival__back" href={href} onNavigate={() => requestPracticeReturn(arrival, locale)} onClick={() => trackProductEvent("blog_arrival_action", { content_slug: arrival.slug, content_type: "blog", tool_id: routeId, placement: "blog_arrival", state: "back_to_article", locale })}>{en ? "Back to the article" : "글로 돌아가기"}</Link>
     </div>
   </div>;
 }

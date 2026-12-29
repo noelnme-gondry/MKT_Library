@@ -4,6 +4,7 @@ import { advancedMap } from "@/lib/advanced-marketing/registry";
 import { PAYMENT_PRODUCT } from "./subscription/paymentProduct";
 import { journeySurface, withSiteJourney } from "./siteJourney";
 import { GA_MEASUREMENT_ID, isAnalyticsHost } from "./analyticsHost";
+import { inputBatchNumber, isDemoData } from "./dataOrigin";
 
 const ALLOWED_PARAMS = new Set([
   "tool_id", "source", "column_count", "row_count", "mapped_count", "confidence_bucket",
@@ -236,8 +237,17 @@ export function productEventKey(...parts) {
   return (hash >>> 0).toString(36);
 }
 
-export function analysisResultEventKey(toolId, analysisType, inputSignature = "", analysisKey = "", locale = "ko") {
-  return productEventKey(normalizeProductToolId(toolId), analysisType, inputSignature, analysisKey, locale);
+// 저장·분석 승인 서명은 같은 파일명과 열 구성을 가진 두 업로드를 구별하지 않는다.
+// 교체 시에만 바뀌는 행 배열 참조에 페이지 안에서만 쓰이는 순번을 부여한다.
+// 원문을 읽거나 복사하지 않고, 순번은 이벤트 인자나 저장 데이터에 넣지 않는다.
+export function analysisResultEventKey(toolId, analysisType, inputSignature = "", analysisKey = "", locale = "ko", csvData) {
+  const key = productEventKey(normalizeProductToolId(toolId), analysisType, inputSignature, analysisKey, locale);
+  const rows = csvData?.raw;
+  if (!Array.isArray(rows) || !rows.length) return key;
+  const demo = isDemoData(csvData);
+  // 글마다 재생성하는 내장 예시는 기존 집계 방식을 유지한다. 올린 예제 파일은 별도 실행이다.
+  if (demo && !csvData.workspaceSource && csvData.fileModifiedAt == null) return key;
+  return `${key}:${demo ? "demo" : "user"}:${inputBatchNumber(rows)}`;
 }
 
 function trackBlogSampleResult(params) {

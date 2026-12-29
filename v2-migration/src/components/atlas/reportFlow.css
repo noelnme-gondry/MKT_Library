@@ -1,0 +1,136 @@
+.atlasApp .rfScope,.atlasApp .rfMore,.atlasApp .rfScope a,.atlasApp .rfAction,.atlasApp .rfDialog a{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.atlasApp .rfScope{max-width:1180px;width:92%;margin:auto;padding:16px 0;border-bottom:1px solid var(--line);gap:8px 24px;font-size:15px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.atlasApp .rfScope small,.atlasApp .rfDialog small{display:block;color:var(--sage);font-size:13px}
+.atlasApp .rfScope a{min-height:44px;font-size:14px;color:var(--green);text-decoration:none}
+.atlasApp .rfTotals{margin-left:auto;text-align:right}
+.atlasApp .rfMore{gap:8px 12px;padding:12px 0;border-block:1px solid var(--line);margin:12px 0;font-size:14px}
+.atlasApp .rfMore strong{font-size:13px;color:var(--sage);margin-right:auto}
+.atlasApp .vaInfo .rfMore strong{width:100%}
+.atlasApp .rfMore .rfAction,.atlasApp .vaInfo .rfAction,.atlasApp .rfAction{display:inline-flex;justify-content:space-between;align-items:center;gap:7px;min-height:44px;font:600 14px/1.25 var(--font-atlas);text-decoration:none;padding:9px 12px;color:#00654e;background:#e0f3ea;border:0;border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
+.atlasApp .rfMore .rfAction:hover,.atlasApp .vaInfo .rfAction:hover{background:#c6eddb}
+.atlasApp .rfMore button.rfAction,.atlasApp .vaInfo button.rfAction,.atlasApp .rfCompact[data-needs]{color:#425d56;background:transparent}
+.atlasApp .rfCompact{border:0;cursor:pointer;background:transparent}
+.atlasApp .rfCompact[data-use-report]{background:var(--mint);border-radius:8px}
+.atlasApp .rfDialog{padding:24px;margin:auto;border:none;border-radius:16px;width:min(92vw,490px);color:var(--ink);background:#fff;font-size:15px;line-height:1.55;overflow-wrap:anywhere}
+.rfDialog::backdrop{background:rgb(0 28 22 / .46)}
+.atlasApp .rfDialog button{float:right;border:0;padding:10px;background:transparent;cursor:pointer;color:inherit}
+.atlasApp .rfDialog :is(p,h2){margin:10px 0}
+.atlasApp .rfDialog div{font-size:13px;color:var(--sage)}
+.atlasApp .rfDialog section{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 20px}
+.atlasApp .rfDialog section span{background:#eff4f2;border-radius:5px;padding:5px 8px;font-size:13px}
+.atlasApp .rfDialog a{margin-top:14px;padding:12px 16px;background:var(--ink);color:white;border-radius:8px;text-decoration:none;justify-content:space-between}
+@media(max-width:700px){
+ .atlasApp .rfScope{display:grid;padding:10px 0;gap:4px;font-size:14px}
+ .atlasApp .rfTotals{margin-left:0;text-align:left}
+ .atlasApp .rfScope a{width:max-content}
+ .atlasApp .rfMore{gap:6px}
+ .atlasApp .rfMore strong{width:100%}
+ .atlasApp .rfMore .rfAction{font-size:13px;padding:7px 9px}
+}
+.atlasApp .rfEvidence{display:grid;padding:8px 0;margin:6px 0;border-block:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
+.atlasApp .rfEvidence>div{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding:5px 2px;align-items:center}
+.atlasApp .rfEvidence>div>:not(:first-child){text-align:right}
+.atlasApp .rfEvidence>div>:first-child{color:var(--sage)}
+.atlasApp .rfEvidence>div>b:last-child{color:var(--green)}
+.atlasApp .rfExtra,.atlasApp .rfSignal{font-size:14px;margin:8px 0 12px;background:#eef5f1;padding:12px 14px;border-radius:8px;line-height:1.5}
+.atlasApp .rfExtra small,.atlasApp .rfSignal small{display:block;color:#4a6059;font-size:13px;margin-top:4px}
+.atlasApp .rfExtra p[role=alert]{color:#9a2f18}
+.atlasApp .rfSignal{display:grid;grid-template-columns:1fr auto;color:var(--green)}
+.atlasApp .rfSignal>small{grid-column:1/-1}
+.atlasApp .vaGraph .rfInline{width:100%;padding:20px 0 2px;border-top:1px solid var(--line);margin-top:20px}
+.atlasApp .rfInline .dailyDetail{padding:0;border:0}
+.atlasApp .rfInline .plotLines,.atlasApp .rfInline .sticks{height:110px}
+.atlasApp .rfInline .columns{height:139px}
+.atlasApp .rfInline .plotNote{margin-top:10px}
+@media(max-width:520px){
+ .atlasApp .rfInline .between{flex-wrap:wrap}
+ .atlasApp .rfEvidence{font-size:12px}
+ .atlasApp .rfEvidence>div{gap:4px;grid-template-columns:1fr 1fr 1fr}
+ .atlasApp .rfSignal{grid-template-columns:1fr}
+ .atlasApp .rfInline .columns{margin-left:38px;gap:1px}
+ .atlasApp .rfInline .columns button{font-size:10px}
+ .atlasApp .rfInline .sticks{gap:1px}
+}
+
+.atlasApp .vaInfo .rfMore{border-color:#ffffff42;gap:8px;margin:4px 0 10px;padding:14px 0}
+.atlasApp .vaInfo .rfMore strong{color:#cce5de}
+.atlasApp .vaInfo .rfAction{width:100%;text-align:left;display:grid;grid-template-columns:auto 1fr auto}
+.atlasApp .vaInfo button.rfAction{color:#d5f4ec;border:1px solid #77958c}
+.atlasApp .vaInfo button.rfAction:hover{color:white;background:#254f46}
+.atlasApp .rfTop{margin:10px 0 16px;padding:0 0 8px;gap:6px;border-top:none}
+.atlasApp .rfTop .rfAction{min-height:44px;padding-inline:14px}
+.atlasApp .rfTop .rfAction svg:first-child{display:none}
+@media(max-width:700px){
+ .atlasApp .rfTop{margin:4px 0 8px;border:none;gap:5px}
+ .atlasApp .rfTop .rfAction{flex:1 1 26%;font-size:13px;gap:4px;justify-content:center;padding:6px}
+ .atlasApp .rfTop .rfAction svg{width:13px}
+ .atlasApp .rfTop strong{font-weight:400;font-size:12px}
+}
+
+.rfPreview{border-block:1px solid var(--line);padding:12px 0}
+.rfPreview div{display:grid;grid-template-columns:55px 1fr 65px;align-items:center;gap:10px}
+.rfPreview i{height:9px;background:var(--old)}
+.rfPreview div:last-child i{background:var(--green)}
+.rfPreview b{text-align:right}
+.atlasApp .rfDialog{max-height:90dvh;overscroll-behavior:contain}
+.atlasApp .rfDialog select{width:100%;border:1px solid #bdcfc6;background:#fff;color:var(--ink);padding:10px;border-radius:8px;min-height:44px;font:600 16px var(--font-atlas)}
+.atlasApp .rfDialog h2 small{display:inline;font-size:16px}
+.atlasApp .rfDialog .rfTrail{padding:10px 0 6px;border-bottom:1px solid var(--line)}
+.atlasApp .rfDialog .rfPicker,.atlasApp .rfMore .rfAction.rfJoin{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;background:#11604b;color:white;font:600 15px var(--font-atlas);border-radius:9px;min-height:46px;cursor:pointer;padding:8px 12px}
+.atlasApp .rfPicker:focus-within{outline:3px solid #da762b;outline-offset:2px}
+.atlasApp .rfPicker input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.atlasApp .rfDialog .rfGuide{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.atlasApp .rfGuide a,.atlasApp .rfGuide summary,.atlasApp .rfDialog button.rfReuse,.atlasApp .rfBadge button{color:#07583f;min-height:44px;display:flex;align-items:center;cursor:pointer;margin:0;background:none;border:none;text-decoration:underline;float:none;padding:6px 0;font:600 14px var(--font-atlas)}
+.atlasApp .rfGuide a{flex-shrink:0}
+.atlasApp .rfDialog .rfWarn{background:#fff2e5;color:#832c11;padding:10px;border-radius:6px}
+.atlasApp .rfBadge{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;width:100%;background:#e5f5ed;color:#153e32;padding:10px 12px;border-radius:9px;font-size:14px}
+.atlasApp .rfBadge strong{color:#07583f}
+.atlasApp .rfBadge button{margin-left:auto}
+.atlasApp .rfAgree{display:flex;align-items:flex-start;gap:8px;padding:12px 0 4px;font-size:14px}
+.atlasApp .rfAgree input{width:18px;height:18px;flex:none}
+.atlasApp .rfDialog .rfBridge{padding:10px 0}
+.atlasApp .rfDialog .rfBridge .rfPicker{margin-top:6px;background:white;color:#07583f;border:1px solid #b8d0c3}
+.atlasApp .rfDialog .rfPrivacy{margin-top:12px;text-align:center}
+@media(max-width:480px){.atlasApp .rfDialog{padding:15px}.atlasApp .rfDialog h2{font-size:20px}.atlasApp .rfDialog p{font-size:14px}}
+.atlasApp .rfChart{padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.atlasApp .rfBars{display:flex;gap:2px;margin:6px 0}
+.atlasApp .rfDialog .rfBars button{display:flex;align-items:flex-end;height:50px;flex:1;background:#f1f5f4;min-width:0;padding:0;border-radius:3px}
+.atlasApp .rfBars button i{width:100%;background:#85c7aa;border-radius:3px}
+.atlasApp .rfBars button[aria-pressed=true] i{background:#00533f}
+.atlasApp .rfBars button i[data-gap=true]{background:#c3cbc9}
+.atlasApp .advanced-analysis{grid-template-columns:minmax(0,1fr)}
+.atlasApp .advanced-analysis>*,.atlasApp .advanced-analysis .result-action-card{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.atlasApp .advanced-analysis .result-action-card__controls{flex-wrap:wrap}
+.atlasApp .rfDialog .rfBars{gap:0}
+.atlasApp .rfDialog .rfBars button{border-inline:1px solid white}
+@media(max-width:480px){
+ .atlasApp .rfScope .rfBadge{gap:4px 9px;font-size:13px;padding:6px 10px}
+ .atlasApp .rfScope .rfBadge button{min-height:40px}
+ .atlasApp .rfDialog{max-height:93dvh}
+}
+.atlasApp .mmm-result-flow,.atlasApp .mmm-analysis-details{grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+.atlasApp .mmm-result-step{max-width:100%;overflow-wrap:anywhere}
+.atlasApp .mmm-result-step__head h3{white-space:normal;min-width:0;overflow-wrap:anywhere}
+.atlasApp .rfMore .rfResume{display:flex;flex:1 1 100%;gap:6px;flex-wrap:wrap;align-items:center}
+.atlasApp .rfMore .rfResume small{color:var(--sage);font-size:13px}
+.atlasApp .rfMore .rfResume a{min-height:42px;display:flex;align-items:center;gap:4px;padding:6px 10px;background:#e4f4ed;color:#07583f;border-radius:8px;text-decoration:none;font-size:14px}
+.atlasApp .rfDialog .rfSelectHint{padding:5px 0}
+.atlasApp .rfTwin{width:100%;margin-top:8px;padding:12px 0 6px;border-top:1px solid var(--line);font-size:14px}
+.atlasApp .rfTwin>div{display:flex;flex-wrap:wrap;gap:3px 16px;align-items:center;justify-content:space-between}
+.atlasApp .rfTwin b:before{content:"";display:inline-block;width:9px;height:9px;background:#01785e;margin-right:6px;border-radius:2px}
+.atlasApp .rfTwin b+b:before{background:#ad5823}
+.atlasApp .rfTwin [role=group]{gap:0;margin:8px 0}
+.atlasApp .rfTwin button{min-width:0;flex:1;height:60px;display:flex;align-items:flex-end;justify-content:center;gap:1px;padding:4px 0;background:transparent;border:0;cursor:pointer}
+.atlasApp .rfTwin button[aria-pressed=true]{background:#d9e6e1;border-radius:5px}
+.atlasApp .rfTwin i{width:min(31%,16px);background:#01785e;border-radius:2px 2px 0 0}
+.atlasApp .rfTwin i+i{background:#ad5823}
+.atlasApp .rfTwin i[data-gap=true]{background:transparent}
+.atlasApp .lensLibrary{margin:18px 0;max-width:100%;min-width:0}
+.atlasApp .lensLibrary summary{font:400 14px/1.5 var(--font-atlas);color:var(--sage,#526b66);padding:10px 0;cursor:pointer}
+.atlasApp .lensLibrary summary:focus-visible{outline:2px solid #007861;outline-offset:2px}
+.atlasApp .lensNext{display:grid;min-width:0;gap:10px;border-top:1px solid #d6e0dc;font-size:15px;line-height:1.45;margin-top:16px;padding:15px 0;overflow-wrap:anywhere}
+.atlasApp .lensNext small{font-size:13px;color:#526b66}
+.atlasApp .lensNext .vaDive{margin:0}
+.atlasApp .lensLibrary .rfMore .rfAction.rfJoin{color:var(--green,#007861);background:transparent;border:1px solid currentColor}
+.atlasApp .rfDialog .lensSetup{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);margin:12px 0}
+.atlasApp .rfDialog .lensSetup :is(input,textarea){display:block;box-sizing:border-box;width:100%;min-width:0;margin-top:4px;padding:7px 10px;border:1px solid #92aea4;border-radius:6px;color:var(--ink);background:#fff;font-size:16px;line-height:1.4}

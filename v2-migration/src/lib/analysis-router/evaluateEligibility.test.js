@@ -370,3 +370,43 @@ describe("analysis contract coverage", () => {
     }
   });
 });
+
+describe("A/B CSV eligibility uses the readout contract", () => {
+  const row = (is_control, numerator = "0", denominator = "1000") => ({ is_control, numerator, denominator });
+  const inspect = (raw, locale = "ko", withSource = true) => {
+    const headers = Object.keys(raw[0]);
+    const mapping = Object.fromEntries(headers.map(key => [key, key]));
+    const canonicalData = buildCanonicalDataset({ raw, headers, mapping });
+    return evaluateEligibility({ toolId: "5-4", mapping, canonicalData, locale, source: withSource ? { raw } : null });
+  };
+  it.each([["0", "1"], ["false", "true"], ["no", "yes"], ["n", "y"]])("accepts Test %s first and zero conversions", (test, control) => {
+    const raw = [row(test), row(control)];
+    for (const source of [false, true]) {
+      const checked = inspect(raw, "en", source);
+      expect(checked.status).not.toBe("blocked");
+      expect(formatEligibilityBlocker(checked, "en")).toBeNull();
+      expect(checked.quality.metricStats).not.toHaveProperty("is_control");
+    }
+  });
+  it.each([
+    [row("unknown"), "is_control"], [row(""), "is_control"], [row("0","1","0"), "denominator"],
+    [row("0","1","1000.5"), "denominator"], [row("0","1",""), "denominator"],
+    [row("0",""), "numerator"], [row("0","1001"), "numerator"], [row("0","1.1"), "numerator"],
+  ])("rejects an invalid field in %j", (bad, field) => {
+    for (const locale of ["ko", "en"]) {
+      const checked = inspect([row("1"), bad], locale);
+      expect(checked.status).toBe("blocked");
+      expect(formatEligibilityBlocker(checked, locale)).toContain(field);
+    }
+  });
+  it("requires a control flag even with a named arm, and rejects repeated arms", () => {
+    const named = ["A", "B"].map(arm_id => ({ arm_id, numerator:"1", denominator:"5" }));
+    expect(inspect(named).blockers[0]).toMatchObject({code:"missing_fields"});
+    expect(inspect([row("1"), row("0"), row("0")]).blockers[0]).toMatchObject({code:"invalid_experiment"});
+  });
+  it("preserves a variant called Total and checks the original count token before normalization", () => {
+    const named = [{ ...row("1"), arm_id:"A" }, { ...row("0"), arm_id:"Total" }];
+    expect(inspect(named).blockers).toEqual([]);
+    expect(inspect([row("1"),row("0","1.000000000000000001")]).status).toBe("blocked");
+  });
+});

@@ -1,5 +1,6 @@
 import { JetBrains_Mono } from "next/font/google";
 import "@/app/korean-fonts.css";
+import PreviewLoader from "@/components/guided/PreviewLoader";
 import Footer from "@/components/Footer";
 import AnalyticsScripts from "@/components/AnalyticsScripts";
 import ConsentBanner from "@/components/ConsentBanner";
@@ -78,10 +79,14 @@ export default function RootDocument({ children, locale = "ko" }) {
           dangerouslySetInnerHTML={{ __html: consentDefaultSnippet() }}
         />
         <AnalyticsScripts />
-        {children}
-        <VideoTutorialHelp locale={locale} />
-        <ConsentBanner locale={locale} />
-        <Footer />
+        {process.env.NEXT_PUBLIC_PLAYBOOK_PREVIEW === "1" ? (
+          <PreviewLoader locale={locale}>{children}</PreviewLoader>
+        ) : <>
+          {children}
+          <VideoTutorialHelp locale={locale} />
+          <ConsentBanner locale={locale} />
+          <Footer />
+        </>}
       </body>
     </html>
   );

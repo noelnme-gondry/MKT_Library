@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { DASHBOARD_GUIDES } from '@/lib/dashboardBlogGuides';
 import { isDemoData } from '@/lib/dataOrigin';
 import { captureBoardReport } from '@/lib/dashboard/boardReport';
+import { reportInputStamp } from '@/lib/reports/reportInput';
 import { computeAnalyzeSig } from '@/store/useDataStore';
 import { useAppStore } from '@/store/useDataStore';
 import { comparisonWarnings, dateBounds } from '@/lib/analysisPeriod';
@@ -107,8 +108,9 @@ export default function DashboardWorkspace({ tab, locale = 'ko', enabled = true,
     setReportBusy(true);
     try {
       const state=useAppStore.getState();
-      const blocks=await captureBoardReport(reportRoot.current,{tab,config,common:state.dashboardFilter,inputSignature:computeAnalyzeSig(state.csvData),locale,demo:isDemoData(state.csvData)});
-      blocks.forEach(block=>state.addReportBlock(block));
+      const stamp=reportInputStamp(state.csvData,computeAnalyzeSig(state.csvData));
+      const blocks=await captureBoardReport(reportRoot.current,{tab,config,common:state.dashboardFilter,inputSignature:stamp.inputSignature,locale,demo:isDemoData(state.csvData)});
+      blocks.forEach(block=>state.addReportBlock({...block,inputOrigin:stamp.inputOrigin}));
       const notice = t(`현재 탭 ${blocks.length}개 구역을 보고서에 담았습니다.`, `Added ${blocks.length} blocks from this tab to the report.`);
       setReportNotice(notice);
       setMessage(notice);

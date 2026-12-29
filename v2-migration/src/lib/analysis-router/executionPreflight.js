@@ -24,6 +24,6 @@ export function executionPreflight(data, toolId, locale = "ko") {
       : "도구에서 관측 단위와 모형을 확인한 뒤 분석하세요." };
   }
   const canonicalData = data.canonicalData || buildCanonicalDataset({ raw: data.raw, headers: data.headers, mapping: data.mapping });
-  const result = evaluateEligibility({ mapping: data.mapping, canonicalData, toolId, locale });
+  const result = evaluateEligibility({ mapping: data.mapping, canonicalData, toolId, locale, source: data });
   return { ...result, scope: "input", message: formatEligibilityBlocker(result, locale) };
 }

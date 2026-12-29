@@ -1,0 +1,65 @@
+.shelf {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.identity {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.identity strong {
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.identity span,
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.identity span {
+  color: var(--green);
+  font-size: 14px;
+}
+.identity select {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+.actions {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.shelf p {
+  flex-basis: 100%;
+}
+.status.status {
+  display: block;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.problem.problem {
+  padding-left: 12px;
+  border-left: 3px solid #9e4629;
+  color: var(--fg);
+}
+@media (max-width: 540px) {
+  .actions {
+    width: 100%;
+  }
+  .actions > button:first-child {
+    flex: 1;
+  }
+}

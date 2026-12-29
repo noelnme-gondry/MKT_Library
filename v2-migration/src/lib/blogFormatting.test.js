@@ -3,7 +3,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { getPostBySlug } from "./blog";
-import { articleMarkdown } from "./articleMarkdown";
+import { articleMarkdown, articleMarkdownFor } from "./articleMarkdown";
+
+it.each([["ko","미완료","완료"],["en","Unchecked","Checked"]])("keeps checklist state and formatted text in %s", (locale,off,on) => {
+  const html = articleMarkdownFor(locale).parse("- [ ] **First**\n- [x] [Second](/blog)\n- Regular");
+  expect(html).not.toContain("<input");
+  expect(html).toContain(`aria-label="${off}"`);
+  expect(html).toContain(`aria-label="${on}"`);
+  expect(html).toContain("<strong>First</strong>");
+  expect(html).toContain('<a href="/blog">Second</a>');
+  expect(html.match(/role="img"/g)).toHaveLength(2);
+});
 
 /**
  * 블로그 마크다운 서식 계약.

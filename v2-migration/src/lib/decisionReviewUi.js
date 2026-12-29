@@ -1,5 +1,9 @@
 export const DECISION_REVIEW_OPEN_EVENT = "decision-review:open";
 
+export function planActionLabel(locale) {
+  return locale === "en" ? "Plan action & review" : "액션·검토일 정하기";
+}
+
 export function findDecisionReviewTarget(toolId, root = typeof document !== "undefined" ? document : null) {
   if (!toolId || !root?.querySelectorAll) return null;
   return Array.from(root.querySelectorAll("[data-decision-review-tool]")).find(

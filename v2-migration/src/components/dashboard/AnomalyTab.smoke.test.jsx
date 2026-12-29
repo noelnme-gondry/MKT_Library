@@ -76,6 +76,24 @@ describe("AnomalyTab render smoke", () => {
     expect(document.getElementById("anomaly-chart")).toBeTruthy();
   });
 
+  it("keeps the sensitivity, window and weekday radio selections independent", () => {
+    seedWithData();
+    render(<AnomalyTab />);
+    const selected = (name) => {
+      const group = screen.getByRole("radiogroup", { name });
+      const checked = group.querySelectorAll('[role="radio"][aria-checked="true"]');
+      expect(checked).toHaveLength(1);
+      expect([...group.querySelectorAll('[tabindex="0"]')]).toEqual([...checked]);
+      return checked[0];
+    };
+    fireEvent.keyDown(selected("민감도(z)"), {key: "End"});
+    expect(selected("민감도(z)").textContent).toBe("3σ");
+    fireEvent.keyDown(selected("민감도(z)"), {key: "ArrowRight"});
+    expect(selected("민감도(z)").textContent).toBe("2σ");
+    expect(selected("기준 윈도우").textContent).toBe("14일");
+    expect(selected("요일 보정").textContent).toBe("OFF");
+  });
+
   it("exports the mounted chart from the visible PNG action", async () => {
     seedWithData();
     render(<AnomalyTab />);

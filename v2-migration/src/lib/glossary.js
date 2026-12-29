@@ -6,7 +6,7 @@
 import fs from "fs";
 import path from "path";
 import matter from "./frontmatter";
-import { articleMarkdown } from "./articleMarkdown";
+import { articleMarkdownFor } from "./articleMarkdown";
 import { localizedHref } from "@/lib/localizedHref";
 import { primaryToolForContent } from "@/lib/contentToolRegistry";
 import { wrapArticleTables } from "@/lib/articleTables";
@@ -65,7 +65,7 @@ function parseFile(fileName, locale) {
       : [],
     primaryTool: data.primaryTool || primaryToolForContent(slug, "glossary"),
     draft: data.draft === true,
-    html: wrapArticleTables(localizeInternalLinks(articleMarkdown.parse(content || ""), locale), locale),
+    html: wrapArticleTables(localizeInternalLinks(articleMarkdownFor(locale).parse(content || ""), locale), locale),
   };
 }
 

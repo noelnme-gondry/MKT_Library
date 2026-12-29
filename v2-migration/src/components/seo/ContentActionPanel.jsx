@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import BlogPracticeLink from "@/components/blog/BlogPracticeLink";
 import { useEffect, useRef } from "react";
 import { idToSlug } from "@/lib/routeMap";
 import { primaryCalculatorForContent, primaryToolForContent } from "@/lib/contentToolRegistry";
@@ -208,7 +209,7 @@ export default function ContentActionPanel({ locale = "ko", toolId, term, post, 
         : <Link href={href} className="content-action-panel__cta" onClick={() => trackClick(resolvedTool, placement)}>{copy.cta} <span aria-hidden>→</span></Link>}
       {calculator && !isInline && <Link href={href} className="content-action-panel__secondary" onClick={() => trackClick(resolvedTool, placement)}>{copy.cta} <span aria-hidden>→</span></Link>}
       {!isInline && useCase && <>
-        {useCase.hasPractice && <a className="content-action-panel__secondary" href="#blog-practice" onClick={() => trackProductEvent("blog_section_opened", { content_slug: content?.slug, content_type: contentType, placement: "article_case_practice", locale })}>{lang === "en" ? "Try the article’s demo →" : "본문 데모 실습으로 →"}</a>}
+        {useCase.hasPractice && <BlogPracticeLink className="content-action-panel__secondary" onClick={() => trackProductEvent("blog_section_opened", { content_slug: content?.slug, content_type: contentType, placement: "article_case_practice", locale })}>{lang === "en" ? "Try the article’s demo →" : "본문 데모 실습으로 →"}</BlogPracticeLink>}
         {template && <Link className="content-action-panel__secondary" href={`${lang === "en" ? "/en" : ""}/templates/${template.slug}`} onClick={() => trackClick(resolvedTool, "article_case_template")}>{lang === "en" ? "Prepare the CSV columns →" : "CSV 컬럼 준비 →"}</Link>}
         {useCase.canReview && <Link className="content-action-panel__secondary" href={`${lang === "en" ? "/en" : ""}/weekly-review`} onClick={() => trackClick("weekly-review", "article_case_review")}>{lang === "en" ? "Open My projects →" : "내 프로젝트 열기 →"}</Link>}
       </>}

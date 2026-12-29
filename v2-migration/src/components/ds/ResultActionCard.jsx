@@ -1,8 +1,10 @@
 "use client";
+import ChartIndex from "./ChartIndex";
 import { isDemoData } from "@/lib/dataOrigin";
 import { useToolRecipe } from "@/lib/recipe/ToolRecipeContext";
 import { figureExportSettings } from "@/lib/analysis-export/exportOptions";
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { observeResultExposure } from "@/lib/observeResultExposure";
 import Link from "next/link";
 import { Share2, FilePlus2, FolderOpen } from "lucide-react";
 import { analysisResultEventKey, productAnalysisType, trackProductEvent, trackProductEventOnce } from "@/lib/analytics";
@@ -17,13 +19,17 @@ import { scopeEvidenceTable, scopeFilters } from "@/lib/analysis-results/scopeEv
 import { computeAnalyzeSig, findMeta, TOOL_GROUP, useAppStore } from "@/store/useDataStore";
 import { findingFromResultCard } from "@/lib/assist/findingProducers";
 import { reportBlockFromResultCard } from "@/lib/reports/reportSchema";
+import { reportContainsBlock } from "@/lib/reports/draftBlocks";
+import { rememberReportOrigin, restoreReportControl } from "@/lib/reports/reportReturn";
+import { reportInputStamp } from "@/lib/reports/reportInput";
 import { encodeSharePayload, shareUrlFromPayload } from "@/lib/decisionShare";
 import { localizedTool } from "@/lib/toolConnections";
 import DownloadHub from "@/components/ds/DownloadHub";
+import { VisualResult } from "../atlas/Explorer";
 import { AnalysisExportProvider } from "@/lib/analysis-export/AnalysisExportContext";
 import { buildAnalysisExportPayload } from "@/lib/analysis-export/exportContract";
 import ResultChange from "./ResultChange";
-import { requestDecisionReviewOpen } from "@/lib/decisionReviewUi";
+import { planActionLabel, requestDecisionReviewOpen } from "@/lib/decisionReviewUi";
 
 // 표준 결론·액션 카드 — "결론 먼저, 근거는 접어서"(claude-ux §0)의 1층.
 // 5-3 예산배분의 alloc-verdict-card 패턴을 디자인시스템 공용으로 승격한 것.
@@ -52,7 +58,7 @@ const TONE = {
   neutral: { icon: "→" },
 };
 
-const DECISION_PREFILL_FIELDS = ["conclusion", "action", "hypothesis", "metric", "baseline", "reviewQuestion", "reviewDate", "sourcePeriod"];
+const DECISION_PREFILL_FIELDS = ["conclusion", "action", "hypothesis", "metric", "goalMetric", "baseline", "reviewQuestion", "reviewDate", "sourcePeriod"];
 
 function decisionPrefillKey(prefill) {
   if (!prefill || typeof prefill !== "object" || Array.isArray(prefill)) return "empty";
@@ -89,10 +95,14 @@ export default function ResultActionCard({
   resultState = "ready",
   trackAnalysisStart = false,
   decisionReview = true,
+  onOpenProjects = null,
   decisionPrefill = null,
+  decisionEvidence = null,
+  decisionAnchor,
   analysisBasis = true,
   reportBlock = null,
   workbookExport = null,
+  visualData = null,
   scopeEvidence = null,
   // 다운로드 설정(lib/analysis-export/exportOptions) — PNG 머리글·보고서 구획·파일 이름. 없으면 기존 동작.
   exportOptions: explicitExportOptions = null,
@@ -116,7 +126,7 @@ export default function ResultActionCard({
   const dataSource = isDemoData(csvData)
     ? "demo"
     : csvData?.importSource || (csvData?.raw?.length ? "csv" : "manual");
-  const resultTelemetryKey = analysisResultEventKey(toolId, resolvedAnalysisType, inputSignature, analysisKey || "", locale);
+  const resultTelemetryKey = analysisResultEventKey(toolId, resolvedAnalysisType, inputSignature, analysisKey || "", locale, csvData);
   const resultScope = useMemo(() => ({
     dateStart: dashboardFilter?.dateStart || undefined,
     dateEnd: dashboardFilter?.dateEnd || undefined,
@@ -138,11 +148,11 @@ export default function ResultActionCard({
     headline,
     points,
     stats,
-    inputSignature,
+    ...reportInputStamp(csvData, inputSignature),
     locale,
     dataGroup: TOOL_GROUP[toolId],
     scope: resultScope,
-  }), [reportBlock, toolId, shareToolTitle, headline, points, stats, inputSignature, locale, resultScope]);
+  }), [reportBlock, toolId, shareToolTitle, headline, points, stats, csvData, inputSignature, locale, resultScope]);
   const generatedFinding = useMemo(() => findingFromResultCard({
     toolId,
     tone,
@@ -157,7 +167,16 @@ export default function ResultActionCard({
   // 보고서는 판단 가능한 결과만 수집한다. 표본 부족·차단·미결론 결과를
   // "결론"으로 보관하면 다음 주 검토에서 실제 판단처럼 보이기 때문이다.
   const canCollectReport = Boolean(generatedReportBlock && resultState === "ready");
-  const reportAdded = Boolean(generatedReportBlock && reportDraft?.blocks?.some(block => block.id === generatedReportBlock.id && JSON.stringify(block) === JSON.stringify(generatedReportBlock)));
+  const reportAdded = reportContainsBlock(reportDraft?.blocks, generatedReportBlock);
+  const reportControl = useRef(null);
+  const focusReport = useRef(false);
+  useLayoutEffect(() => {
+    if (reportAdded && focusReport.current) reportControl.current?.focus({ preventScroll: true });
+    focusReport.current = false;
+  }, [reportAdded]);
+  useLayoutEffect(() => {
+    if (canCollectReport) return restoreReportControl(reportControl.current, generatedReportBlock, locale);
+  }, [canCollectReport, generatedReportBlock, locale, reportAdded]);
   const resolvedDecisionPrefill = useMemo(() => decisionPrefill || { conclusion: typeof headline === "string" ? headline : "" }, [decisionPrefill, headline]);
   const resolvedDecisionPrefillKey = useMemo(() => decisionPrefillKey(resolvedDecisionPrefill), [resolvedDecisionPrefill]);
   const hasDecisionPrefill = Boolean(
@@ -205,13 +224,11 @@ export default function ResultActionCard({
       locale,
     });
   }, [csvData?.raw?.length, dataSource, locale, resolvedAnalysisType, resultState, resultTelemetryKey, toolId, trackAnalysisStart]);
-  useEffect(() => {
-    if (!toolId || !cardRef.current || typeof IntersectionObserver !== "function") return undefined;
-    const target = cardRef.current;
-    const observer = new IntersectionObserver((entries) => {
-      const isVisible = entries.some((entry) => entry.target === target && entry.isIntersecting && entry.intersectionRatio > 0);
-      if (!isVisible || trackedVisibleResultKey.current === resultTelemetryKey) return;
-
+  // Retire stale observers in the same commit as a replacement result. The
+  // calculation event above remains independent of whether the card is read.
+  useLayoutEffect(() => {
+    if (!toolId || trackedVisibleResultKey.current === resultTelemetryKey) return;
+    return observeResultExposure(cardRef.current, () => {
       const sent = trackProductEventOnce("analysis_result_viewed", resultTelemetryKey, {
         tool_id: toolId,
         source: dataSource,
@@ -220,12 +237,8 @@ export default function ResultActionCard({
         placement: "result_action_card",
         locale,
       });
-      if (!sent) return;
-      trackedVisibleResultKey.current = resultTelemetryKey;
-      observer.disconnect();
-    }, { threshold: [0, 0.1] });
-    observer.observe(target);
-    return () => observer.disconnect();
+      if (sent) trackedVisibleResultKey.current = resultTelemetryKey;
+    });
   }, [dataSource, locale, resolvedAnalysisType, resultState, resultTelemetryKey, toolId]);
   useEffect(() => {
     if (generatedFinding) publishFinding(generatedFinding);
@@ -290,7 +303,8 @@ export default function ResultActionCard({
     }
   };
   const collectForReport = () => {
-    if (!generatedReportBlock) return;
+    if (!canCollectReport || reportAdded) return;
+    focusReport.current = true;
     addReportBlock(generatedReportBlock);
     trackProductEvent("weekly_report_block_added", { tool_id: toolId, locale });
   };
@@ -309,6 +323,9 @@ export default function ResultActionCard({
   );
   return (
     <AnalysisExportProvider value={canExportWorkbook ? analysisExport : null}>
+    {process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1" && toolId!=="5-31" &&
+      <VisualResult id={toolId} lang={locale} source={dataSource} state={resultState} visual={visualData} report={coreFigure?.props?.report} scope={resultScope}
+        {...{csvData,headline,workbookExport,stats}}/>}
     <section ref={cardRef} data-mobile-task=".result-action-card" className={`result-action-card ${tone}`} style={style} aria-labelledby={headline ? headingId : undefined} aria-label={!headline && typeof resolvedTitle === "string" ? resolvedTitle : undefined}>
       <div className="result-action-card__head">
         <span className="result-action-card__signal" aria-hidden>{t.icon}</span>
@@ -349,6 +366,7 @@ export default function ResultActionCard({
           </aside>
         )}
       </div>
+      {coreFigure || (resultState==="ready" && <ChartIndex locale={locale}/>)}
       {stats.length > 0 && (
         <div className="result-action-card__stats" aria-label={locale === "en" ? "Key figures" : "핵심 수치"}>
           {stats.map((s, i) => (
@@ -363,15 +381,14 @@ export default function ResultActionCard({
         </div>
       )}
 
-      {hasDecisionPrefill && decisionReview && <section className="result-next-action" data-design-exempt="nested: Action and review criteria are distinct from the statistical evidence; accent: The primary follow-up has a separate action emphasis; eyebrow: Labels the proposed next action rather than the conclusion" aria-label={locale === "en" ? "Next action" : "다음 액션"}>
+      {hasDecisionPrefill && decisionReview && <section id={decisionAnchor} tabIndex={decisionAnchor ? -1 : undefined} className="result-next-action" data-design-exempt="nested: Action and review criteria are distinct from the statistical evidence; accent: The primary follow-up has a separate action emphasis; eyebrow: Labels the proposed next action rather than the conclusion" aria-label={locale === "en" ? "Next action" : "다음 액션"}>
         <div><span className="result-next-action__label">{locale === "en" ? "Next action" : "다음 액션"}</span><h3>{resolvedDecisionPrefill.action}</h3>
           {resolvedDecisionPrefill.reviewQuestion && <p><b>{locale === "en" ? "Check next: " : "다음 검토: "}</b>{resolvedDecisionPrefill.reviewQuestion}</p>}
+          {decisionEvidence}
         </div>
-        {canScheduleDecision && <button className="btn primary" type="button" onClick={() => requestDecisionReviewOpen(toolId, "result_next_action")}>{locale === "en" ? "Plan action & review" : "액션·검토일 정하기"} →</button>}
+        {canScheduleDecision && <button className="btn primary" type="button" onClick={() => requestDecisionReviewOpen(toolId, "result_next_action")}>{planActionLabel(locale)} →</button>}
         {canPreviewDecision && <span className="result-next-action__sample">{locale === "en" ? "Sample proposal · not saved" : "예시 데이터 제안 · 저장되지 않음"}</span>}
       </section>}
-
-      {coreFigure}
 
       {pointsContent}
       {pointsContent == null && visiblePoints.length > 0 && (
@@ -433,17 +450,22 @@ export default function ResultActionCard({
           )}
           {canCollectReport && (
             reportAdded ? (
-              <Link className="btn ghost" href={locale === "en" ? "/en/weekly-report" : "/weekly-report"}>
+              <Link ref={reportControl} data-report-action="" className="btn ghost"
+                onNavigate={() => rememberReportOrigin(reportControl.current, generatedReportBlock, locale)}
+                href={locale === "en" ? "/en/weekly-report" : "/weekly-report"}>
                 <FilePlus2 size={16} aria-hidden="true" />{locale === "en" ? "✓ Open report" : "✓ 보고서 열기"}
               </Link>
             ) : (
-              <button className="btn ghost" type="button" onClick={collectForReport}>
+              <button ref={reportControl} data-report-action="" className="btn ghost" type="button" onClick={collectForReport}>
                 <FilePlus2 size={16} aria-hidden="true" />{locale === "en" ? "Add to report" : "보고서에 추가"}
               </button>
             )
           )}
           {canOpenDecisionReview && (
-            <Link className="btn ghost" onClick={() => trackProductEvent("review_entry_clicked", { tool_id: toolId, source: "analysis_result", placement: "result_action_card", locale })} href={locale === "en" ? "/en/weekly-review#wr-history" : "/weekly-review#wr-history"}>
+            <Link className="btn ghost" data-project-return={onOpenProjects ? "" : undefined} onClick={event => {
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button===0) onOpenProjects?.();
+              trackProductEvent("review_entry_clicked", { tool_id: toolId, source: "analysis_result", placement: "result_action_card", locale });
+            }} href={locale === "en" ? "/en/weekly-review#wr-history" : "/weekly-review#wr-history"}>
               <FolderOpen size={16} aria-hidden="true" />{locale === "en" ? "Open My projects" : "내 프로젝트 열기"}
             </Link>
           )}

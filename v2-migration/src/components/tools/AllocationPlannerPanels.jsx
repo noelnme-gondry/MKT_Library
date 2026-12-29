@@ -77,6 +77,7 @@ export function PlannerTargetStatus({ planner, allocation, locale = "ko", metric
     return {
       unit: unit.unit,
       state: unit.state,
+      historyDirection: unit.conformity?.direction,
       borrowed: unit.curveSource === "borrowed",
       change,
       verdict: unit.diagnosis?.verdict,
@@ -103,7 +104,7 @@ export function PlannerTargetStatus({ planner, allocation, locale = "ko", metric
         rowKey={(row) => row.unit}
         columns={[
           { key: "unit", label: tr("대상", "Target"), headStyle: { minWidth: "10rem" } },
-          { key: "state", label: tr("지금 소진", "Current spend"), headStyle: { minWidth: "9rem" }, fmt: (value, row) => <>{plannerLabel(NODE_STATE_LABELS, value, locale)}{row.borrowed ? <small className="planner-cell-note">{tr("채널 곡선 차용", "Borrowed channel curve")}</small> : null}</> },
+          { key: "state", label: tr("지금 소진", "Current spend"), headStyle: { minWidth: "9rem" }, fmt: (value, row) => <>{value === "EXTRAPOLATING" ? spendRangeText(row.historyDirection, tr) : plannerLabel(NODE_STATE_LABELS, value, locale)}{row.borrowed ? <small className="planner-cell-note">{tr("채널 곡선 차용", "Borrowed channel curve")}</small> : null}</> },
           { key: "change", label: tr(`최근 ${metricLabel} 변화`, `Recent ${metricLabel} change`), align: "right", fmt: (value) => (value == null ? "—" : pct(value)) },
           { key: "verdict", label: tr("원인 후보", "Likely cause"), headStyle: { minWidth: "11rem" }, fmt: (value, row) => <>{value ? plannerLabel(VERDICT_LABELS, value, locale) : "—"}{row.reason ? <small className="planner-cell-note">{row.reason}</small> : null}{row.extrapolated ? <small className="planner-cell-note">{tr("관측 밖 지출 포함", "Includes spend outside history")}</small> : null}</> },
           ...(sharedBinding === undefined ? [{ key: "binding", label: tr("배분에서 걸린 제약", "Allocation limit hit"), fmt: (value) => (value ? bindingLabel(value, locale) : "—") }] : []),
@@ -284,16 +285,22 @@ const SHORT_VERDICT = {
 };
 
 // 근거는 표의 한 칸에 들어가는 짧은 명사구로 — 문장은 내보내기(points)가 같은 판정에서 만든다.
+function spendRangeText(direction, tr) {
+  if (direction === "below") return tr("최근 일 지출 중앙값이 과거 최저 미만", "Recent median daily spend below past range");
+  if (direction === "above") return tr("최근 일 지출 중앙값이 과거 최고 초과", "Recent median daily spend above past range");
+  return tr("최근 일 지출 중앙값이 관측 범위 밖", "Recent median daily spend outside the observed range");
+}
+
 function reasonText(reason, tr, metricLabel) {
   const short = (verdict) => SHORT_VERDICT[verdict] ? tr(...SHORT_VERDICT[verdict]) : "";
   switch (reason.code) {
-    case "down_outside_history": return tr("검증된 지출 범위 초과", "Above the tested spend range");
+    case "down_outside_history": return spendRangeText(reason.historyDirection, tr);
     case "down_worse": return reason.change != null
       ? tr(`최근 7일 ${metricLabel} ${pct(reason.change)} · ${short(reason.verdict)}`, `${metricLabel} ${pct(reason.change)} (7d) · ${short(reason.verdict)}`)
       : short(reason.verdict);
     case "down_low_marginal": return tr("추가 지출 대비 효율 최저", "Lowest return on extra spend");
     case "up_daily_limit": return tr("고효율 · 하루 증액 한도", "Efficient · daily increase cap");
-    case "up_history_ceiling": return tr("고효율 · 과거 최대 지출까지", "Efficient · up to peak observed spend");
+    case "up_history_ceiling": return tr("배분안이 과거 최대 지출에 도달", "Planned spend reaches the observed maximum");
     case "up_high_marginal": return tr("추가 지출 대비 효율 최고", "Highest return on extra spend");
     case "hold_low_confidence": return tr("곡선 신뢰도 낮음 · 유지", "Low curve confidence · held");
     case "hold_no_curve": return tr("데이터 부족 · 유지", "Too little data · held");
@@ -334,7 +341,7 @@ function issueRow(issue, tr, { fmtMoney }) {
     case "unallocated": return {
       kind: tr("미배분", "Unallocated"),
       target: "—",
-      detail: tr(`하루 ${fmtMoney(p.amount)} · 검증된 지출 범위 초과`, `${fmtMoney(p.amount)}/day · above tested spend`),
+      detail: tr(`하루 ${fmtMoney(p.amount)} · 배분 한도와 한계효율 확인`, `${fmtMoney(p.amount)}/day · review allocation limits and marginal returns`),
     };
     default: return null;
   }

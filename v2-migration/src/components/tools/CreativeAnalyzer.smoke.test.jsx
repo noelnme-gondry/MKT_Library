@@ -156,10 +156,32 @@ describe("CreativeAnalyzer render smoke", () => {
     useAppStore.getState().setGroupAnalyzed("9-6");
     const { container } = render(<CreativeAnalyzer locale={locale} />);
     const next = container.querySelector(".result-next-action");
+    const headline = container.querySelector(".result-action-card__headline").textContent;
+    for (const count of [480, 417, 63, 30]) expect(headline).toContain(String(count));
+    expect(container.querySelectorAll(".result-action-card button.issue-mark")).toHaveLength(1);
     expect(next.textContent).toContain(locale === "en" ? "Recheck fatigue signals" : "피로 신호를 다시 확인");
     expect(next.textContent).not.toMatch(/Launch a replacement|대체 소재를 투입/);
+    const target = container.querySelector("#creative-evidence-row");
+    expect(target.closest("section").id).toBe("s-fatigue");
+    expect(target.querySelector("code").textContent).toMatch(/^cr_044_/);
+    expect(next.querySelector("h3").textContent).toContain(target.querySelector("code").textContent);
+    expect(target.textContent).toMatch(/\d{4}-\d{2}-\d{2} ~ \d{4}-\d{2}-\d{2}/);
+    expect(container.querySelectorAll(".creative-control-room__queue li")).toHaveLength(5);
+    expect(container.querySelectorAll("#s-next tbody tr")).toHaveLength(6);
     expect(container.querySelector(".result-action-card__stats .is-primary").textContent).toContain(locale === "en" ? "Fatigue signals" : "피로 신호");
   });
+  it.each(["ko","en"])("checks the raw cells again when returning to an already mapped group (%s)", locale => {
+    seedWithData();
+    const csv = useAppStore.getState().csvData;
+    const slice = {...csv,raw:csv.raw.map((r,i)=>i===2?{...r,Clicks:""}:r)};
+    useAppStore.setState({csvData:slice,csvGroups:{...useAppStore.getState().csvGroups,creative:slice}});
+    useAppStore.getState().setGroupAnalyzed("5-6");
+    const {container} = render(<CreativeAnalyzer locale={locale}/>);
+    expect(container.querySelector(".result-action-card")).toBeNull();
+    expect(container.querySelector(".csv-analysis-action")).toBeNull();
+    expect(container.querySelector(".required-banner").textContent).toContain("clicks");
+  });
+
   it("waits for explicit analysis before deriving creative metrics", () => {
     seedWithData();
     useAppStore.setState({ analyzedByGroup: {} });
@@ -206,6 +228,24 @@ describe("CreativeAnalyzer render smoke", () => {
     const { container } = render(<CreativeAnalyzer locale={locale} />);
     expect(container.querySelector("#s-fatigue").textContent).toContain(locale === "en" ? "6 held for insufficient exposure or history" : "근거 부족으로 보류 6개");
     expect(container.querySelector("#s-fatigue").textContent).toContain(locale === "en" ? "Insufficient data is not a healthy verdict" : "데이터 부족을 건강함으로 판정하지 않습니다");
+    expect(container.querySelector(".result-action-card__headline").textContent).toMatch(/전체 6개 교체 판단 보류|All 6 on hold/);
+    expect(container.querySelector(".result-action-card__stats").textContent).not.toMatch(/0개|0\/wk/);
+    expect(container.querySelector(".creative-control-room__panel-title").textContent).not.toMatch(/경고 없음|No immediate/);
+  });
+
+  it.each(["ko","en"])("counts alerting creatives once even when CTR is also declining (%s)", locale => {
+    seedWithData();
+    const file = useAppStore.getState().csvData;
+    const raw = file.raw.map(row => {
+      const day = Number(row.Date.slice(-2));
+      return { ...row, Impr: 1000 * day, Clicks: (21 - day) * day, Installs: 0, Spend: 1000 * day };
+    });
+    const slice = { ...file, raw };
+    useAppStore.setState({ csvData:slice, csvGroups:{...useAppStore.getState().csvGroups,creative:slice} });
+    useAppStore.getState().setGroupAnalyzed("5-6");
+    const { container } = render(<CreativeAnalyzer locale={locale} />);
+    expect(container.querySelector(".result-action-card__headline").textContent).toMatch(/즉시 교체 경고 6개|6 immediate replacement alert/);
+    expect(container.querySelector(".result-action-card__stats").textContent).toMatch(/피로 신호만0개|Fatigue only0/);
   });
 
   it("mounts without throwing with a valid seeded CSV", () => {

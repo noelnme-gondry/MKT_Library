@@ -7,10 +7,14 @@ import Papa from "papaparse";
 import Chart from "@/utils/chartGlobals";
 import { useAppStore, computeAnalyzeSig } from "@/store/useDataStore";
 import CausalDesignCheck, { useCausalDesign } from "@/components/ds/CausalDesignCheck";
-import { designEvidenceTable } from "@/lib/analysis-results/causalDesignEvidence";
-import { INCR_MATH, parseHoldoutGroup } from "@/utils/incrMath";
+import { designEvidenceTable, designGuidance } from "@/lib/analysis-results/causalDesignEvidence";
+import { HOLDOUT_GOALS, findToolGoal, holdoutReviewPrompts } from "@/lib/decisionGoals";
+import { INCR_MATH } from "@/utils/incrMath";
 import { INCR_PREPOST, INCR_PREPOST_CONTRACT, normalizeIncrDate } from "@/utils/incrPrePostMath";
-import { getMappedRows } from "@/utils/dashboardAggregator";
+import { auditHoldout, holdoutCoverage, coverageNotice, iRoasLabel, spendComparison } from "@/lib/holdoutReadout";
+import { prePostColumns, prePostNumber as num, didReadout } from "@/lib/prePostReadout";
+import { formatExperimentP } from "@/lib/experimentReadout";
+import { rememberIncrementality, returningAnalysis } from "@/lib/incrementalityReturn";
 import { fmtCurrency, fmtNum, fmtPct } from "@/utils/format";
 import { CHART_THEME, CHART_FONT_STACK, chartCommonOpts } from "@/utils/chartUtils";
 import CsvGuide from "@/components/ds/CsvGuide";
@@ -29,7 +33,6 @@ import { buildIncrSuppressionDemo, buildIncrPrepostDemo } from "@/utils/demoData
 import { prepareSemanticParallelData } from "@/lib/data-import/prepareSemanticParallelData";
 import { prepareCsvParseInput } from "@/lib/data-import/csvParseInput";
 import { csvFailureState, csvImportErrorMessage } from "@/lib/data-import/csvImportPolicy";
-import { showToast } from "@/utils/toast";
 import { FigureHead } from "@/components/ds/FigurePngButton";
 
 // All three methods share the same visual grammar: observed green, neutral
@@ -69,21 +72,6 @@ function interventionMarkers(markers) {
   };
 }
 
-const num = (v) => {
-  if (v == null || String(v).trim() === "") return NaN;
-  const n = Number(String(v).replace(/[,\s]/g, ""));
-  return Number.isFinite(n) ? n : NaN;
-};
-const looksDate = (v) => {
-  const matched = String(v || "").trim().match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?$/);
-  if (!matched) return false;
-  const year = Number(matched[1]);
-  const month = Number(matched[2]);
-  const day = matched[3] == null ? 1 : Number(matched[3]);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
-};
-
 // 라벨-값 2열 요약 CSV(BOM+CRLF §7). rows=[[label,value],...]
 function buildSummaryCsv(header, rows) {
   return csvBody(header, rows);
@@ -117,14 +105,14 @@ function auditSelectedMetricRows(rows, dateCol, metricCol) {
 }
 
 const METHODS_KO = [
-  { key: "suppression", label: "① 통제군 (동시 비교)", tip: "★★★ 가장 신뢰 높음" },
-  { key: "on", label: "② 신규 켜기 (전후)", tip: "★★ 준실험" },
-  { key: "off", label: "③ 종료 (전후)", tip: "★★ 준실험" },
+  { key: "suppression", label: "① 통제군 (동시 비교)" },
+  { key: "on", label: "② 신규 켜기 (전후)" },
+  { key: "off", label: "③ 종료 (전후)" },
 ];
 const METHODS_EN = [
-  { key: "suppression", label: "① Control group (concurrent)", tip: "★★★ Highest confidence" },
-  { key: "on", label: "② New launch (pre/post)", tip: "★★ Quasi-experiment" },
-  { key: "off", label: "③ Shutdown (pre/post)", tip: "★★ Quasi-experiment" },
+  { key: "suppression", label: "① Control group (concurrent)" },
+  { key: "on", label: "② New launch (pre/post)" },
+  { key: "off", label: "③ Shutdown (pre/post)" },
 ];
 
 
@@ -143,12 +131,38 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
   const currency = useAppStore((s) => s.displayCurrency);
   const setDisplayCurrency = useAppStore((s) => s.setDisplayCurrency);
   const requestedMethod = initialMethod;
+  const activeProjectId = useAppStore(state => state.activeProjectId);
+  const [visit] = useState(() => returningAnalysis(useAppStore.getState().csvGroups.incrementality?.raw,activeProjectId,locale));
   const hasRequestedMethod = ["suppression", "on", "off"].includes(requestedMethod);
-  const [method, setMethod] = useSavedToolInput("5-23", "method", hasRequestedMethod ? requestedMethod : "suppression", { preferInitial: hasRequestedMethod });
+  const [method, setMethod] = useSavedToolInput("5-23", "method", visit?.inputs.method || (hasRequestedMethod ? requestedMethod : "suppression"), { preferInitial: !!visit || hasRequestedMethod });
   const fileRef = useRef(null);
+  const readToken = useRef(0);
+  const [feedback, setFeedback] = useState(null);
+  const [fileRevision, setFileRevision] = useState(0);
+  const restore = visit && !fileRevision && method===visit.inputs.method && visit===returningAnalysis(csvData?.raw,activeProjectId,locale) ? visit : null;
+  const focusedVisit = useRef(false);
+  useEffect(() => {
+    if (!restore || focusedVisit.current) return;
+    const timer = requestAnimationFrame(() => {
+      const target = document.querySelector(restore.focusDesign
+        ? "#tab-incr .declared-conditions__open" : "#tab-incr [data-project-return]");
+      if (!target) return;
+      focusedVisit.current = true;
+      restore.focusDesign = false;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center",behavior:"instant"});
+    });
+    return () => cancelAnimationFrame(timer);
+  }, [restore]);
+  useEffect(() => () => { readToken.current++; }, [method]);
+  useEffect(() => {
+    if (feedback) (document.querySelector(".report-context-dialog [data-incr-feedback]") ||
+      document.querySelector("#tab-incr [data-incr-feedback]"))?.focus();
+  }, [feedback]);
   const hasData = csvData?.raw?.length > 0;
   const selectMethod = useCallback((nextMethod) => {
     if (nextMethod === method) return;
+    setFeedback(null);
     setMethod(nextMethod);
     // 방법별 샘플의 열 계약이 다르다. 탭만 바꾸고 이전 샘플을 남기면 다른
     // 방법의 데이터가 그럴듯한 숫자로 해석될 수 있어, 샘플만 안전하게 교체한다.
@@ -183,53 +197,88 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
     window.requestAnimationFrame(() => document.getElementById(`incrementality-tab-${nextMethod}`)?.focus());
   }, [METHODS, selectMethod]);
 
-  const handleFile = async (file) => {
+  const handleFile = async file => {
     if (!file || !canUpload) return;
-    trackProductEvent("data_import_start", { tool_id: "5-23", source: "csv", locale });
-    let parseInput;
+    const token = ++readToken.current;
+    const project = useAppStore.getState().activeProjectId;
+    const current = () => {
+      const state = useAppStore.getState();
+      return token === readToken.current && state.currentRouteId === "5-23" &&
+        state.activeProjectId === project && !state.projectSwitching && state.csvData.raw === csvData.raw;
+    };
+    const track = (event, fields = {}) => trackProductEvent(event, { tool_id: "5-23", source: "csv", locale, ...fields });
+    const fail = (state, message) => {
+      if (!current()) return;
+      track("data_import_failed", { state });
+      const preserved = hasData ? tr(" 기존 파일과 설정은 유지했어요.", " Previous file and settings are unchanged.") : "";
+      setFeedback({ error: true, text: file.name + " · " + message + preserved });
+    };
+    track("data_import_start");
     try {
-      parseInput = await prepareCsvParseInput(file);
+      const parseInput = await prepareCsvParseInput(file);
+      if (!current()) return;
+      Papa.parse(parseInput, {
+        header: true, skipEmptyLines: true,
+        transformHeader: name => name.trim(),
+        complete: res => {
+          if (!current()) return;
+          const rows = Array.isArray(res.data) ? res.data : [];
+          const headers = res.meta?.fields || [];
+          if (!rows.length) return fail("empty_file", tr("헤더 아래에 데이터 행을 추가하세요.", "Add data rows below the header."));
+          const errors = res.errors || [];
+          const invalid = errors.find(e => e.type === "FieldMismatch") ||
+            errors.find(e => ["Quotes","Delimiter","Abort"].includes(e.type) || ["TooManyFields","TooFewFields"].includes(e.code));
+          if (invalid || Object.keys(res.meta?.renamedHeaders || {}).length) {
+            const row = Number.isInteger(invalid?.row) ? invalid.row + 1 : null;
+            const place = row ? tr("데이터 "+row+"행 · ", "Data row "+row+" · ") : "";
+            return fail("parse_error", place + tr("헤더와 열 개수, 구분자, 따옴표를 확인하세요.", "Check headers, column count, delimiters and quotes."));
+          }
+          const mapping = Object.fromEntries(headers.map(h => [h,h]));
+          const next = { raw: rows, headers, mapping, fileName: file.name, importSource:"csv" };
+          if (method === "suppression") {
+            const audit = auditHoldout(next, locale);
+            if (audit.error) return fail(audit.state, audit.error);
+            if (!audit.coverage.paired || (hasData && audit.coverage.gaps.length))
+              return fail("insufficient_data", coverageNotice(audit.coverage, locale));
+          } else {
+            const columns = prePostColumns(next, locale);
+            if (columns.error) return fail("invalid_data", columns.error);
+          }
+          setCsvData({ ...next, workspaceSource: { blob: file.slice(), kind: "csv", originalFileName: file.name },
+            ...prepareSemanticParallelData({ raw: rows, headers }) }, project);
+          if (useAppStore.getState().csvData.raw !== rows) return;
+          track("data_import_success", {row_count:rows.length, column_count:headers.length});
+          setFileRevision(token);
+          setFeedback({ text: file.name + " · " + tr(rows.length+"행을 열었어요. 분석 기간을 확인하세요.", rows.length+" rows loaded. Check the analysis dates.") });
+        },
+        error: () => fail("parse_error", csvImportErrorMessage(null, locale)),
+      });
     } catch (error) {
-      trackProductEvent("data_import_failed", { tool_id: "5-23", source: "csv", state: csvFailureState(error), locale });
-      showToast({ variant: "error", title: locale === "en" ? "CSV upload failed" : "CSV 업로드 실패", body: csvImportErrorMessage(error?.code, locale) });
-      return;
+      fail(csvFailureState(error), csvImportErrorMessage(error?.code, locale));
     }
-    Papa.parse(parseInput, {
-      header: true, skipEmptyLines: true,
-      complete: (res) => {
-        const rows = Array.isArray(res.data) ? res.data : [];
-        const headers = res.meta?.fields || [];
-        if (!rows.length) {
-          trackProductEvent("data_import_failed", { tool_id: "5-23", source: "csv", state: "empty_file", locale });
-          return;
-        }
-        const hasFatalParseError = (res.errors || []).some((error) =>
-          error?.type === "Quotes"
-          || error?.type === "Delimiter"
-          || error?.type === "Abort"
-          || error?.code === "TooManyFields");
-        if (hasFatalParseError) {
-          trackProductEvent("data_import_failed", { tool_id: "5-23", source: "csv", state: "parse_error", locale });
-          return;
-        }
-        const mapping = {}; headers.forEach((h) => { mapping[h] = h; });
-        setCsvData({ raw: rows, headers, mapping, fileName: file.name, workspaceSource: { blob: file.slice(), kind: "csv", originalFileName: file.name }, ...prepareSemanticParallelData({ raw: rows, headers }) });
-        trackProductEvent("data_import_success", { tool_id: "5-23", source: "csv", row_count: rows.length, column_count: headers.length, locale });
-      },
-      error: () => trackProductEvent("data_import_failed", { tool_id: "5-23", source: "csv", state: "parse_error", locale }),
-    });
   };
   const loadDemo = () => {
+    readToken.current++;
+    setFeedback(null);
     if (method === "suppression") setCsvData(buildIncrSuppressionDemo());
     else setCsvData(buildIncrPrepostDemo(method));
   };
-  const resetCsv = () => clearCsvGroup();
+  const replaceCsv = () => { if (canUpload) fileRef.current?.click(); };
+  const resetCsv = () => {
+    readToken.current++;
+    setFeedback(null);
+    clearCsvGroup();
+  };
+  const fileMessage = feedback && <div data-incr-feedback="" tabIndex={-1} role={feedback.error ? "alert" : "status"}
+    className={feedback.error ? "csv-upload-error" : "csv-memory-note"} style={{overflowWrap:"anywhere"}}>{feedback.text}</div>;
   const isDemo = isDemoData(csvData);
 
   // 결과가 나오면 데이터 줄·샘플 안내·기간 설정은 맥락 한 줄 + 조건 바꾸기 창으로 접는다(§1.1c 4단계).
   // 접을지는 결과를 가진 하위 화면이 정한다 — 여기서는 펼친 모양과 접힌 모양을 함께 넘긴다.
   const rowCount = (csvData?.raw?.length || 0).toLocaleString();
   const dataFrame = hasData ? {
+    restore,
+    remember: (inputs, design, canReview) => rememberIncrementality(csvData.raw,activeProjectId,locale,{method,...inputs},design,canReview),
     parts: [
       { text: isDemo ? tr("예시 데이터", "Sample data") : csvData.fileName, emphasis: true },
       { text: tr(`${rowCount}행`, `${rowCount} rows`) },
@@ -239,7 +288,8 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
         <span>{tr("데이터 통화", "Data currency")}</span>
         <button className={`ab-pill ${currency === "KRW" ? "active" : ""}`} onClick={() => setDisplayCurrency("KRW")}>₩</button>
         <button className={`ab-pill ${currency === "USD" ? "active" : ""}`} onClick={() => setDisplayCurrency("USD")}>$</button>
-        <button className="ab-button" onClick={resetCsv}>{isDemo ? tr("내 CSV 업로드하기", "Upload my CSV") : tr("⟳ CSV 변경", "⟳ Change CSV")}</button>
+        <button className="ab-button" type="button" disabled={!canUpload} onClick={replaceCsv}>{isDemo ? tr("내 CSV 업로드하기", "Upload my CSV") : tr("⟳ CSV 변경", "⟳ Change CSV")}</button>
+        {feedback?.error && fileMessage}
       </div>
     ),
     expanded: (
@@ -250,7 +300,7 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
                 <strong>{tr("지금 보고 있는 화면은 샘플(예시) 데이터입니다", "You're currently viewing sample (example) data")}</strong>
                 <p style={{ margin: "0.25rem 0 0" }}>{tr("실제 내 데이터가 아니며, 서버로 전송되지 않습니다. 내 CSV를 업로드하면 바로 교체됩니다.", "This isn't your real data, and nothing is sent to any server. Upload your own CSV to replace it instantly.")}</p>
               </div>
-              <button className="ab-button" onClick={resetCsv}>{tr("내 CSV 업로드하기", "Upload my CSV")}</button>
+              <button className="ab-button" type="button" disabled={!canUpload} onClick={replaceCsv}>{tr("내 CSV 업로드하기", "Upload my CSV")}</button>
             </div>
           )}
           <div className="file-state" style={{ marginBottom: "12px" }}>
@@ -264,7 +314,7 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
               <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-muted)" }}>{tr("데이터 통화", "Data currency")}</span>
               <button className={`ab-pill ${currency === "KRW" ? "active" : ""}`} onClick={() => setDisplayCurrency("KRW")}>₩</button>
               <button className={`ab-pill ${currency === "USD" ? "active" : ""}`} onClick={() => setDisplayCurrency("USD")}>$</button>
-              {!isDemo && <button className="ab-pill csv-change-btn" onClick={resetCsv}>{tr("⟳ CSV 변경", "⟳ Change CSV")}</button>}
+              {!isDemo && <button className="ab-pill csv-change-btn" type="button" disabled={!canUpload} onClick={replaceCsv}>{tr("⟳ CSV 변경", "⟳ Change CSV")}</button>}
             </div>
           </div>
       </>
@@ -277,22 +327,7 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
 
   return (
     <div className="tab-pane active" id="tab-incr" data-hydrated={isHydrated ? "true" : "false"}>
-      {/* 방법 선택을 첫 행동으로 올리고, 비교 설명은 필요할 때만 펼친다. */}
-      {!hasData && <section className="block" id="s-incr-method" style={{ background: "transparent", border: "1px solid rgba(122,162,247,0.25)", borderRadius: "14px", padding: "18px 20px", marginBottom: "16px" }}>
-        <h2 className="section-title" style={{ marginTop: 0, marginBottom: "6px" }}>{tr("광고를 켠 것(혹은 끈 것)이 진짜 얼마를 만들었나?", "How much did turning ads on (or off) actually create?")}</h2>
-        <p style={{ fontSize: "var(--fs-sm)", color: "var(--text-secondary)", margin: 0, lineHeight: 1.6, maxWidth: "680px" }}>
-          {tr(<>비교군이나 사전 추세를 기준으로 <strong>추정 차이</strong>를 계산합니다. 광고의 인과효과로 해석할 수 있는지는 설계 조건에 달려 있습니다.</>,
-            <>Estimate <strong>differences</strong> against a comparison group or prior trend. Whether they represent a causal ad effect depends on the design.</>)}
-        </p>
-        <section data-information-section="" style={{ marginTop: "9px", color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>
-          <header data-information-heading="" style={{ }}>{tr("세 방법의 차이 보기", "Compare the three methods")}</header>
-          <p style={{ margin: "7px 0 0", lineHeight: 1.55 }}>
-            {tr("통제군은 같은 기간의 노출·미노출을 비교해 가장 강합니다. 신규 켜기와 종료는 전후를 비교하며, 대조군이 있으면 계절·추세를 더 잘 분리합니다.", "Control groups compare exposed and unexposed users concurrently and provide the strongest design. Launch and shutdown compare before/after; a control group helps separate seasonality and trend.")}
-          </p>
-        </section>
-      </section>}
-
-      {/* 방법 탭 */}
+      {/* 방법별 안내와 필수 열은 CsvGuide에서 함께 표시한다. */}
       <div className="ab-tabs" role="tablist" aria-label={tr("증분 분석 방법", "Incrementality methods")} style={{ marginBottom: "8px" }}>
         {METHODS.map((m) => (
           <button
@@ -318,20 +353,27 @@ export default function Incrementality({ locale = "ko", initialMethod = null } =
         aria-labelledby={`incrementality-tab-${method}`}
         tabIndex={0}
       >
-      {/* 데이터가 들어오면 방법 설명은 결과(그림·주의)가 대신한다 — 탭 이름만 남긴다. */}
-      {!hasData && <p style={{ fontSize: "var(--fs-xs)", color: "var(--text-muted)", margin: "0 0 12px", lineHeight: 1.5 }}>
-        {method === "suppression" && tr("같은 기간, 무작위로 광고를 차단한 홀드아웃 그룹 vs 노출 그룹을 비교합니다. 무작위 분할이면 인과 신뢰가 가장 높습니다.", "Compares a holdout group (ads randomly blocked) vs an exposed group over the same period. Random assignment gives the highest causal confidence.")}
-        {method === "on" && tr("안 하던 광고/캠페인을 켠 시점(cutoff) 전후를 비교합니다. 대조군으로 공통 변화를 보정하되, 개입 전 평행추세를 통과해야 DiD 결과를 냅니다.", "Compares before/after the moment (cutoff) you turned on an ad/campaign that wasn't running. A control adjusts for common change, but DiD is reported only after the pre-intervention parallel-trends check passes.")}
-        {method === "off" && tr("켜뒀던 광고/캠페인을 끈 시점(cutoff) 전후를 비교합니다. 대조군 DiD도 개입 전 평행추세를 통과해야 결과를 냅니다.", "Compares before/after the moment (cutoff) you turned off a running ad/campaign. Control-group DiD is reported only after the pre-intervention parallel-trends check passes.")}
-      </p>}
 
+      {hasData && <>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden disabled={!canUpload}
+          onChange={e=>{handleFile(e.target.files?.[0]);e.target.value="";}} />
+        {fileMessage}
+      </>}
       {!hasData ? (
+        <>{fileMessage}
         <UploadPanel isHydrated={canUpload} method={method} fileRef={fileRef} handleFile={handleFile} loadDemo={loadDemo} locale={locale} />
+        <section id="s-incr-method" className="muted">
+          <h2 className="section-title">{tr("어떤 방법을 고를까요?", "Which comparison fits my data?")}</h2>
+          <p>{tr("광고 차단 실험을 했다면 통제군을 선택하세요. 시작일이나 종료일만 있다면 켜기·종료에서 전후 변화를 살펴보세요. 관측한 차이를 광고 효과로 해석하려면 실험 설계를 확인해야 합니다.",
+            "Choose Control group for a holdout experiment. If you only know when the campaign started or stopped, compare periods with Launch or Shutdown. Causal interpretation depends on the design.")}</p>
+        </section>
+        </>
       ) : (
         <div>
           {method === "suppression"
-            ? <SuppressionView csvData={csvData} currency={currency} locale={locale} frame={dataFrame} />
-            : <PrePostView key={method} csvData={csvData} direction={method} currency={currency} locale={locale} frame={dataFrame} />}
+            ? <SuppressionView key={fileRevision} csvData={csvData} currency={currency} locale={locale} frame={dataFrame} />
+            : <PrePostView key={method+fileRevision} csvData={csvData} direction={method} currency={currency} locale={locale} frame={dataFrame} />}
+          <button className="btn ghost" type="button" onClick={resetCsv}>{tr("파일 비우기", "Clear file")}</button>
         </div>
       )}
     </div>
@@ -379,71 +421,40 @@ function useSetupFocus() {
 /* ── ① 통제군 (suppression) ── */
 function SuppressionView({ csvData, currency, locale = "ko", frame }) {
   const tr = useCallback((ko, en) => (locale === "en" ? en : ko), [locale]);
-  const invalidRows = useMemo(() => getMappedRows(csvData).filter((r) => {
-    const group = parseHoldoutGroup(r.holdout_group);
-    const numerator = num(r.numerator);
-    const denominator = num(r.denominator);
-    return !looksDate(r.date) || group == null || !Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0 || numerator < 0 || numerator > denominator;
-  }).length, [csvData]);
-  // 날짜별 그룹 집계 (전환율·모수·비용·매출)
-  const series = useMemo(() => {
-    const rows = getMappedRows(csvData);
-    const hasDate = rows.some((r) => looksDate(r.date));
-    if (!hasDate) return null;
-    const byDate = new Map();
-    rows.forEach((r) => {
-      if (!looksDate(r.date)) return;
-      const g = parseHoldoutGroup(r.holdout_group);
-      if (g !== "control" && g !== "test") return;
-      const d = normalizeIncrDate(r.date);
-      if (!d) return;
-      if (!byDate.has(d)) byDate.set(d, { exp: { n: 0, d: 0, s: 0, rev: 0 }, hold: { n: 0, d: 0, s: 0, rev: 0 } });
-      const slot = byDate.get(d)[g === "test" ? "exp" : "hold"];
-      slot.n += num(r.numerator) || 0; slot.d += num(r.denominator) || 0;
-      slot.s += num(r.spend) || 0; slot.rev += num(r.revenue_d7 ?? r.revenue) || 0;
-    });
-    const labels = [...byDate.keys()].sort();
-    if (labels.length < 2) return null;
-    const cell = (d, k) => byDate.get(d)[k];
-    return {
-      labels,
-      expRate: labels.map((d) => { const s = cell(d, "exp"); return s.d > 0 ? (s.n / s.d) * 100 : null; }),
-      holdRate: labels.map((d) => { const s = cell(d, "hold"); return s.d > 0 ? (s.n / s.d) * 100 : null; }),
-      byDate,
-    };
-  }, [csvData]);
+  const audit = useMemo(() => auditHoldout(csvData, locale), [csvData, locale]);
+  const series = audit.series;
 
-  // 전체 그룹 존재 여부(창 무관)
-  const totals = useMemo(() => {
-    const rows = getMappedRows(csvData);
-    let cDen = 0, tDen = 0;
-    rows.forEach((r) => {
-      const g = parseHoldoutGroup(r.holdout_group);
-      if (g === "control") cDen += num(r.denominator) || 0;
-      else if (g === "test") tDen += num(r.denominator) || 0;
-    });
-    return { cDen, tDen };
-  }, [csvData]);
 
-  const [winStart, setWinStart] = useSavedToolInput("5-23", "winStart", "");
-  const [winEnd, setWinEnd] = useSavedToolInput("5-23", "winEnd", "");
+  const [winStart, setWinStart] = useSavedToolInput("5-23", "winStart", frame.restore?.inputs.winStart || "", {preferInitial:!!frame.restore});
+  const [winEnd, setWinEnd] = useSavedToolInput("5-23", "winEnd", frame.restore?.inputs.winEnd || "", {preferInitial:!!frame.restore});
   // 예시 데이터는 계획된 차단 기간을 함께 싣는다(demoData). 사용자가 고르면 그 값이 이긴다.
   const demoWindow = isDemoData(csvData) ? csvData.designWindow : null;
-  const start = winStart || demoWindow?.start || "";
-  const end = winEnd || (winStart ? "" : demoWindow?.end || "");
+  const start = series?.byDate.has(winStart) ? winStart : demoWindow?.start || "";
+  const end = series?.byDate.has(winEnd) ? winEnd : (start && !winStart ? demoWindow?.end || "" : "");
   const hasExplicitWindow = !!start && !!end;
   const isWindowOrderValid = hasExplicitWindow && start <= end;
-  const design = useCausalDesign(`${computeAnalyzeSig(csvData)}|${start}|${end}`, true);
+  const design = useCausalDesign(`${computeAnalyzeSig(csvData)}|${start}|${end}`, true, frame.restore?.design);
+  const limitations = designGuidance(design.values,true,locale);
 
-  // 창 기간 내 집계 → 증분 (창 밖 pre/post는 균형 확인용)
+  const coverage = useMemo(() => series && isWindowOrderValid
+    ? holdoutCoverage(series,start,end) : audit.coverage, [series,isWindowOrderValid,start,end,audit.coverage]);
+  const gapNotice = coverage?.gaps.length ? coverageNotice(coverage,locale) : "";
+  const before = useMemo(() => series && isWindowOrderValid && series.labels[0] < start
+    ? holdoutCoverage(series,series.labels[0],new Date(Date.parse(start)-86400000).toISOString().slice(0,10)) : null,
+    [series,isWindowOrderValid,start]);
+  const preNotice = before?.gaps.length ? coverageNotice(before,locale,true) : "";
+
+  // Keep the full, pre-specified period. Never estimate on an intersection of days.
   const win = useMemo(() => {
-    if (!series || !isWindowOrderValid) return null;
+    if (!series || !isWindowOrderValid || gapNotice) return null;
     const { labels, byDate } = series;
+    const moneyIssues = [];
     let cN = 0, cD = 0, tN = 0, tD = 0, sp = 0, rv = 0;      // 창 내
     let preExpN = 0, preExpD = 0, preHoldN = 0, preHoldD = 0; // 창 전(균형 확인)
     labels.forEach((d) => {
       const e = byDate.get(d).exp, h = byDate.get(d).hold;
       if (d >= start && d <= end) {
+        if (e.issues && moneyIssues.length < 2) moneyIssues.push(...e.issues);
         tN += e.n; tD += e.d; sp += e.s; rv += e.rev;
         cN += h.n; cD += h.d;
       } else if (d < start) {
@@ -451,18 +462,18 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
       }
     });
     if (cD <= 0 || tD <= 0) return null;
-    const incr = INCR_MATH.compute({ num: tN, den: tD, spend: sp, rev: rv > 0 ? rv : null }, { num: cN, den: cD });
+    const incr = INCR_MATH.compute({ num: tN, den: tD, spend: Number.isFinite(sp) ? sp : null, rev: Number.isFinite(rv) ? rv : null }, { num: cN, den: cD });
     const preExp = preExpD > 0 ? (preExpN / preExpD) * 100 : null;
     const preHold = preHoldD > 0 ? (preHoldN / preHoldD) * 100 : null;
     const preDiff = (preExp != null && preHold != null) ? preExp - preHold : null;
-    const balanced = preDiff != null ? Math.abs(preDiff) < 0.5 : null; // 0.5%p 이내면 균형
-    return { incr, cN, cD, tN, tD, sp, preExp, preHold, preDiff, balanced, hasPre: preExpD > 0 };
-  }, [series, start, end, isWindowOrderValid]);
+    const balanced = !preNotice && preDiff != null ? Math.abs(preDiff) < 0.5 : null;
+    return { incr, cN, cD, tN, tD, sp, rv, moneyIssues, preExp, preHold, preDiff, balanced, hasPre: balanced != null };
+  }, [series, start, end, isWindowOrderValid, gapNotice, preNotice]);
 
   const chartInst = useRef(null);
   useEffect(() => {
     if (chartInst.current) { chartInst.current.destroy(); chartInst.current = null; }
-    if (!series || !isWindowOrderValid) return;
+    if (!series || !isWindowOrderValid || gapNotice || series.labels.length < 2) return;
     const ctx = document.getElementById("incr-suppression-chart"); if (!ctx) return;
     const { labels, expRate, holdRate } = series;
     const sIdx = labels.indexOf(start), eIdx = labels.indexOf(end);
@@ -488,11 +499,12 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
     });
     requestAnimationFrame(() => chartInst.current && chartInst.current.resize());
     return () => { if (chartInst.current) { chartInst.current.destroy(); chartInst.current = null; } };
-  }, [series, start, end, isWindowOrderValid, tr]);
+  }, [series, start, end, isWindowOrderValid, gapNotice, tr]);
 
   const setupFocus = useSetupFocus();
-  if (invalidRows) return <>{frame.expanded}<div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("증분을 계산할 수 없는 행이 있습니다", "Some rows cannot be used for incrementality")}</strong><p>{tr(`${invalidRows.toLocaleString()}행의 날짜·그룹·전환수·분모를 확인하세요. 날짜는 실제 달력 날짜여야 하며, 전환수는 0 이상 분모 이하여야 하고 분모는 0보다 커야 합니다.`, `Check date, group, conversions, and denominator in ${invalidRows.toLocaleString()} row(s). Dates must be valid calendar dates; conversions must be between 0 and the denominator, and the denominator must be greater than 0.`)}</p></div></div></>;
-  if (totals.cDen <= 0 || totals.tDen <= 0) return <>{frame.expanded}<div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("노출(exposed)·홀드아웃(holdout) 양쪽 데이터가 필요합니다", "Both exposed and holdout data are required")}</strong><p>{tr("holdout_group 컬럼에 두 그룹이 모두 있어야 증분을 계산합니다.", "The holdout_group column must contain both groups to calculate incrementality.")}</p></div></div></>;
+  if (audit.error) return <>{frame.expanded}<div role="alert" className="callout warn"><div className="body">
+    <strong>{tr("증분을 계산할 수 없는 행이 있습니다", "Some rows cannot be used for incrementality")}</strong>
+    <p>{audit.error}</p></div></div></>;
 
   const r = win?.incr;
   const inc = r ? Math.round(r.incrementalConv) : 0;
@@ -502,8 +514,13 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
   const card = r && (() => {
     // CI가 0을 걸치면 확정 서술을 하지 않는다. 무유의는 "효과 없음"의 증거가 아니라
     // 현재 표본에서의 판단 보류다(§8.6, 감사 P1-1).
-    const headline = !design.ready
-      // 판단 보류여도 계산한 값은 문장 안에 둔다 — 숫자 없는 보류는 읽는 사람이 다음에 할 일을 모른다(§1.1c 보고서 틀).
+    const headline = limitations.blocked
+      ? tr("홀드아웃 대비 추정 차이는 "+fmtNum(inc)+"건입니다. 설계 조건상 탐색용으로만 보고 행동 판단은 보류하세요.",
+        "Estimated difference vs. holdout: "+fmtNum(inc)+" conversions. Design limits make this exploratory. Hold off on action.")
+      : preNotice
+      ? tr("사전 균형을 확인할 수 없어 판단을 보류합니다. 선택 기간의 추정 차이는 "+fmtNum(inc)+"건입니다.",
+        "Decision on hold. Pre-period balance is unavailable. Estimated difference in the selected period is "+fmtNum(inc)+".")
+      : !design.ready
       ? tr(`홀드아웃 대비 추정 증분 전환은 ${fmtNum(inc)}건이지만, 실험 설계를 확인하기 전에는 탐색용 수치입니다.`, `${fmtNum(inc)} incremental conversions vs the holdout, exploratory until the test design is confirmed.`)
       : !r.conclusive
       ? tr(
@@ -512,34 +529,36 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
         )
       : positive
       ? tr(
-          `홀드아웃 대비 추정 전환 차이는 ${fmtNum(inc)}건입니다${r.iroas != null ? ` (iROAS ${r.iroas.toFixed(2)}×)` : ""}. 인과 해석에는 설계 조건 확인이 필요합니다.`,
-          `The estimated conversion difference versus holdout is ${fmtNum(inc)}${r.iroas != null ? ` (iROAS ${r.iroas.toFixed(2)}×)` : ""}. Causal interpretation requires design checks.`
+          `홀드아웃 대비 추정 전환 차이는 ${fmtNum(inc)}건입니다${r.iroas != null ? ` (iROAS ${iRoasLabel(r.iroas)})` : ""}. 인과 해석에는 설계 조건 확인이 필요합니다.`,
+          `The estimated conversion difference versus holdout is ${fmtNum(inc)}${r.iroas != null ? ` (iROAS ${iRoasLabel(r.iroas)})` : ""}. Causal interpretation requires design checks.`
         )
       : tr(
           "홀드아웃 대비 증분이 통계적으로 음수입니다 — 이 기간 광고의 순증분 효과가 확인되지 않습니다.",
           "Incrementality vs. holdout is statistically negative — no net incremental ad effect is confirmed for this period."
         );
     const points = [];
+    if (preNotice) points.push({ cls:"muted", text:preNotice });
     if (!r.conclusive) points.push({ cls: "muted", text: tr("‘효과 없음’이 아니라 ‘아직 판단할 수 없음’입니다. 사전 계획한 기간·표본에서 판독하고 추가 실험은 별도 설계하세요.", "This is 'not yet decidable', not 'no effect'. Read at the preplanned duration or sample size, and design any additional experiment separately.") });
     if (win.balanced === false) points.push({ cls: "bad", text: tr("홀드아웃 前 두 그룹이 이미 벌어져 있어 균형이 의심됩니다 — 증분이 왜곡됐을 수 있습니다.", "The two groups already differed before the holdout — balance is questionable and incrementality may be distorted.") });
     else if (win.balanced) points.push({ cls: "muted", text: tr("사전 균형 검사에서 차이를 탐지하지 못했습니다. 이것만으로 무작위 배정·비교 타당성이 확인되지는 않습니다.", "The pre-period balance check did not detect a difference. This alone does not establish randomization or comparison validity.") });
+    const unavailable = win.moneyIssues.length ? tr("iROAS 산출 불가. ", "iROAS unavailable. ") + win.moneyIssues.join(" ") : "";
+    if (unavailable) points.unshift({cls:"muted",text:unavailable});
+    points.unshift(...limitations.reasons.map(text=>({cls:"muted",text})));
     if (r.iroas != null) points.push({ text: win.balanced === false
       ? tr("그룹 불균형으로 iROAS를 확대 근거로 쓰지 말고 실험을 재설계하세요.", "Do not use iROAS to justify scaling while the groups are imbalanced; redesign the experiment.")
       : win.balanced
-        ? r.iroas >= 1
-          ? tr("증분 매출이 광고비보다 큽니다. 확대 전 같은 설계의 후속 홀드아웃으로 재검증하세요.", "Incremental revenue exceeds ad spend. Revalidate with a follow-up holdout using the same design before scaling.")
-          : tr("증분 기준 광고비가 매출보다 큽니다. 같은 설계의 후속 홀드아웃으로 재검증하세요.", "Ad spend exceeds incremental revenue. Revalidate with a follow-up holdout using the same design.")
+        ? spendComparison(r.iroas,locale) + (limitations.reasons.length ? "" : tr(" 같은 설계의 후속 홀드아웃으로 재검증하세요.", " Revalidate with a follow-up holdout using the same design."))
         : tr("사전 균형을 확인할 수 없어 iROAS를 운영 행동 근거로 쓰지 않습니다.", "Pre-period balance is unavailable, so iROAS should not drive an operating action.") });
-    points.push({ cls: "muted", text: tr("무작위 분할이 아니면 인과로 단정하지 마세요.", "Don't assert causality unless this was a random split.") });
+    if (!limitations.blocked) points.push({ cls: "muted", text: tr("무작위 분할이 아니면 인과로 단정하지 마세요.", "Don't assert causality unless this was a random split.") });
     const stats = [
       { label: tr("증분 전환", "Incremental conv."), value: fmtNum(inc) },
       { label: tr("상대 Lift", "Relative lift"), value: r.liftRel != null ? fmtPct(r.liftRel) : "—" },
     ];
     if (r.ciLow95 != null && r.ciHigh95 != null)
-      stats.push({ label: tr("전환율 차이 95% CI", "Conv.-rate diff 95% CI"), value: `${fmtPct(r.ciLow95)} ~ ${fmtPct(r.ciHigh95)}` });
+      stats.push({ label: tr("전환율 차이 95% CI", "Conv.-rate diff 95% CI"), value: [r.ciLow95,r.ciHigh95].map(x => (x*100).toFixed(1)+"%p").join(" ~ ") });
     if (r.pValue != null) stats.push({ label: "p", value: r.pValue < 0.001 ? "<0.001" : r.pValue.toFixed(3) });
     if (r.cpia != null) stats.push({ label: tr("증분 전환당 비용", "Cost/incr. conv."), value: fmtCurrency(r.cpia, { currency }) });
-    if (r.iroas != null) stats.push({ label: "iROAS", value: `${r.iroas.toFixed(2)}×` });
+    if (r.iroas != null) stats.push({ label: "iROAS", value: iRoasLabel(r.iroas) });
 
     const csvRows = [
       ...designEvidenceTable(design.values, design.ready).rows,
@@ -548,7 +567,7 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
       [tr("상대 Lift", "Relative lift"), r.liftRel != null ? fmtPct(r.liftRel) : "—"],
       [tr("증분 전환", "Incremental conversions"), inc],
       [tr("증분 전환당 비용", "Cost per incremental conversion"), r.cpia != null ? fmtCurrency(r.cpia, { currency }) : "—"],
-      ["iROAS", r.iroas != null ? `${r.iroas.toFixed(2)}×` : "—"],
+      ["iROAS", unavailable || iRoasLabel(r.iroas)],
       [tr("홀드아웃 기간", "Holdout period"), `${start} ~ ${end}`],
       [tr("그룹 균형(홀드아웃 前)", "Group balance (pre-holdout)"), win.balanced == null ? "—" : win.balanced ? tr("균형", "balanced") : tr("불균형 의심", "imbalance suspected")],
     ];
@@ -562,9 +581,12 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
     return { tone: !r.conclusive ? "neutral" : positive ? "good" : "bad", headline, points, stats, csv, text };
   })();
   const decisionSourcePeriod = r ? `${start} ~ ${end}` : "";
-  const decisionMetric = Number.isFinite(r?.iroas) ? "iROAS" : tr("증분 전환", "Incremental conversions");
+  const goalMetric = Number.isFinite(r?.iroas) ? HOLDOUT_GOALS.iroas : HOLDOUT_GOALS.conversions;
+  const decisionMetric = findToolGoal("5-23",goalMetric,locale).label;
+  // An inequality is useful on a compact card but cannot serve as a numeric
+  // baseline. Keep the observed side of a rounding boundary for a rerun.
   const decisionBaseline = Number.isFinite(r?.iroas)
-    ? `${r.iroas.toFixed(2)}×`
+    ? (/^[<>]/.test(iRoasLabel(r.iroas)) ? r.iroas+"×" : iRoasLabel(r.iroas))
     : Number.isFinite(r?.incrementalConv) ? fmtNum(inc) : "";
   // 홀드아웃 전 균형 판정이 있을 때만 도구가 명시한 안전한 초안을 제공한다.
   // 균형 미확인은 실행 가능한 근거로 추론하지 않으며, 불균형은 확대 대신 재설계한다.
@@ -575,21 +597,12 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
             `${decisionSourcePeriod}의 사전 균형 확인 홀드아웃에서 ${decisionMetric} ${decisionBaseline}이 관측됐습니다. 무작위 배정이 확인되기 전에는 인과효과로 확정하지 않습니다.`,
             `The balanced pre-period holdout for ${decisionSourcePeriod} observed ${decisionMetric} of ${decisionBaseline}. Do not treat it as a confirmed causal effect unless random assignment is verified.`,
           ),
-          action: tr(
-            `같은 대상에서 무작위 홀드아웃을 제한적으로 반복해 ${decisionMetric} 방향을 재검증한다`,
-            `Run a limited randomized holdout with the same audience to revalidate the direction of ${decisionMetric}`,
-          ),
-          hypothesis: tr(
-            `후속 무작위 홀드아웃에서도 ${decisionMetric}가 현재 기준값과 같은 방향으로 재현될 것이다`,
-            `A follow-up randomized holdout should reproduce the direction of ${decisionMetric} versus the current baseline`,
-          ),
+          ...holdoutReviewPrompts(decisionMetric,locale),
+          goalMetric,
           metric: decisionMetric,
+          baselineDate: end,
           baseline: decisionBaseline,
           sourcePeriod: decisionSourcePeriod,
-          reviewQuestion: tr(
-            `후속 홀드아웃에서 사전 균형이 다시 확인됐고 ${decisionMetric} 방향이 재현됐는가?`,
-            `Did the follow-up holdout confirm pre-period balance again and reproduce the direction of ${decisionMetric}?`,
-          ),
         }
       : {
           conclusion: tr(
@@ -643,9 +656,10 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
   return (
     <>
     {folded
-      ? <ReportContext locale={locale} onOpenChange={setupFocus.setSettingsOpen} dialogTitle={tr("데이터와 홀드아웃 기간", "Data and holdout period")} parts={[...frame.parts, { text: start && end ? tr(`홀드아웃 ${start} ~ ${end}`, `Holdout ${start} to ${end}`) : tr("홀드아웃 기간 미지정", "Holdout period not set") }]}>{frame.controls}{windowControls}</ReportContext>
+      ? <ReportContext locale={locale} onOpenChange={setupFocus.setSettingsOpen} dialogTitle={tr("데이터와 홀드아웃 기간", "Data and holdout period")} parts={[...frame.parts, { text: start && end ? tr(`홀드아웃 ${start} ~ ${end}`, `Holdout ${start} to ${end}`) : tr("홀드아웃 기간 미지정", "Holdout period not set") }]}>{frame.controls}{windowControls}{gapNotice && <p role="alert">{gapNotice}</p>}</ReportContext>
       : frame.expanded}
     <section className="block" id="s-incr-result">
+      {gapNotice && <div role="alert" className="csv-upload-error">{gapNotice}</div>}
       <CausalDesignCheck design={design} locale={locale} />
       {blockedState && (
         <AnalysisBlockedTelemetry
@@ -706,15 +720,15 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
               rows: [
                 ["control_conversions_input", "control_denominator_input", "exposed_conversions_input", "exposed_denominator_input", "exposed_spend_input", "exposed_revenue_input", "control_rate", "exposed_rate", "counterfactual_conversions", "incremental_conversions", "relative_lift", "incremental_revenue", "cost_per_incremental_conversion", "iroas"],
                 [
-                  win.cN, win.cD, win.tN, win.tD, win.sp || 0, Number.isFinite(win.incr?.incrementalRev) && Math.abs(win.incr?.incrementalConv || 0) > 1e-12 && win.tN > 0 ? (win.incr.incrementalRev / win.incr.incrementalConv) * win.tN : 0,
+                  win.cN, win.cD, win.tN, win.tD, Number.isFinite(win.sp) ? win.sp : "", Number.isFinite(win.rv) ? win.rv : "",
                   { formula: "=IFERROR(A2/B2,0)", numberFormat: "0.00%" },
                   { formula: "=IFERROR(C2/D2,0)", numberFormat: "0.00%" },
                   { formula: "=D2*G2" },
                   { formula: "=C2-I2" },
-                  { formula: "=IFERROR(H2/G2-1,0)", numberFormat: "0.0%" },
-                  { formula: "=IFERROR(J2*(F2/C2),0)" },
-                  { formula: "=IFERROR(E2/J2,0)" },
-                  { formula: "=IFERROR(L2/E2,0)" },
+                  { formula: '=IFERROR(H2/G2-1,"")', numberFormat: "0.0%" },
+                  { formula: '=IF(AND(C2>0,ISNUMBER(F2)),J2*(F2/C2),"")' },
+                  { formula: '=IF(AND(E2>0,J2>0),E2/J2,"")' },
+                  { formula: '=IF(AND(E2>0,ISNUMBER(L2)),L2/E2,"")' },
                 ],
               ],
             }],
@@ -725,13 +739,14 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
               limitations: [tr("무작위 배정이 아니면 인과효과로 확정할 수 없습니다. 신뢰구간·유의성은 브라우저 엔진 출력입니다.", "Without random assignment, this cannot confirm a causal effect. Confidence intervals and significance are browser-engine outputs.")],
             },
           })}
+          onOpenProjects={() => frame.remember({winStart:start,winEnd:end}, design, Boolean(decisionPrefill))}
           decisionReview={Boolean(decisionPrefill)}
           decisionPrefill={design.ready ? decisionPrefill : null}
           analysisDetails={
             <AnalysisDetails
               locale={locale}
-              statusLabel={win.balanced === false ? tr("균형 주의", "Balance concern") : win.balanced ? tr("균형 확인", "Balanced") : tr("판정 보류", "Inconclusive")}
-              statusTone={win.balanced === false ? "bad" : win.balanced ? "good" : "neutral"}
+              statusLabel={limitations.blocked ? tr("설계상 판단 보류","Design limits") : win.balanced === false ? tr("균형 주의", "Balance concern") : win.balanced ? tr("균형 확인", "Balanced") : tr("판정 보류", "Inconclusive")}
+              statusTone={limitations.blocked ? "neutral" : win.balanced === false ? "bad" : win.balanced ? "good" : "neutral"}
               metric={tr("증분 전환", "Incremental conversions")}
               unit={tr("전환 건수", "Conversion count")}
               meaning={tr("홀드아웃 대비 차이 — 일반 어트리뷰션이 아님", "Difference vs. holdout — not standard attribution")}
@@ -741,6 +756,7 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
               version="incrementality-suppression"
               cachePolicy={tr("브라우저 메모리 전용", "In-memory browser cache only")}
               warnings={[
+                ...limitations.reasons,
                 ...(win.balanced === false ? [tr("홀드아웃 전 그룹 균형이 맞지 않아 증분값이 왜곡될 수 있습니다.", "Pre-holdout group balance is questionable; incrementality may be distorted.")] : []),
                 tr("사전 MDE·검정력이 없으면 증분 결과의 검정력을 역산하지 않습니다. 증거 수준은 균형·기간·효과 방향을 함께 읽으세요.", "Without a pre-specified MDE and target power, post-hoc power is not back-calculated. Read the evidence level from balance, window, and effect direction together."),
               ]}
@@ -762,7 +778,7 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
                 metricDefinitions: ["incremental", "lift", "iROAS"].map((key) => ({ key })),
                 engineVersion: "incrementality-suppression",
                 status: design.ready && r.conclusive && win.balanced === true ? "COMPLETE" : "ABSTAIN",
-                warnings: [...(!design.ready ? ["User-declared design conditions are unconfirmed or unsuitable"] : []), ...(win.balanced === false ? ["Pre-holdout balance is questionable"] : [])],
+                warnings: [...limitations.reasons, ...(limitations.pending.length ? ["Design conditions not yet confirmed"] : []), ...(win.balanced === false ? ["Pre-holdout balance is questionable"] : [])],
               })}
               items={[
                 { icon: "⬇", analyticsType: "csv", label: tr("증분 요약 (CSV)", "Summary (CSV)"), desc: tr("전환율·Lift·증분·iROAS", "Rates, lift, incremental, iROAS"), onSelect: () => dlCsv(card.csv, "incrementality_suppression") },
@@ -788,12 +804,12 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
             <Stat label={tr("상대 Lift", "Relative lift")} value={r.liftRel != null ? fmtPct(r.liftRel) : "—"} color={positive ? "var(--success)" : "var(--danger)"} />
             <Stat label={tr("증분 전환", "Incremental conversions")} value={fmtNum(inc)} hint={tr("홀드아웃 기준 반사실 대비 추정 차이", "Estimated difference versus the holdout counterfactual")} />
             {r.cpia != null && <Stat label={tr("증분 전환당 비용", "Cost per incremental conversion")} value={fmtCurrency(r.cpia, { currency })} />}
-            {r.iroas != null && <Stat label="iROAS" value={`${r.iroas.toFixed(2)}×`} color={r.iroas >= 1 ? "var(--success)" : "var(--danger)"} hint={tr("증분 매출/광고비", "Incremental revenue / ad spend")} />}
+            {r.iroas != null && <Stat label="iROAS" value={iRoasLabel(r.iroas)} color={r.iroas===1 ? undefined : r.iroas>1 ? "var(--success)" : "var(--danger)"} hint={tr("증분 매출/광고비", "Incremental revenue / ad spend")} />}
           </div>
         </div>
       )}
 
-      {series && isWindowOrderValid && (
+      {r && series.labels.length > 1 && (
         <div style={{ marginTop: "14px" }}>
           <FigureHead level={3} title={tr("날짜별 전환율 — 노출 vs 홀드아웃", "Conversion rate by date — exposed vs holdout")} target={() => document.getElementById("incr-suppression-chart")} fileName="incrementality_holdout_daily" locale={locale} />
           <p style={{ fontSize: "var(--fs-xs)", color: "var(--text-muted)", margin: "0 0 8px" }}>{tr("홀드아웃 기간(주황 세로선 사이)의 두 그룹 전환율 차이를 확인합니다. 사전 추세와 동시 변경도 함께 점검하세요. 선의 간격만으로 광고의 인과효과를 확정할 수는 없습니다.", "Compare group conversion rates during the holdout period (between the orange vertical lines), together with pre-period trends and concurrent changes. The gap alone does not establish a causal ad effect.")}</p>
@@ -803,7 +819,7 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
 
       {r && (
         <div className="callout" style={{ marginTop: "14px" }}><div className="ico">i</div><div className="body"><p style={{ margin: 0, fontSize: "var(--fs-xs)", lineHeight: 1.6 }}>
-          <strong>{tr("쉽게 말하면:", "In plain terms:")}</strong> {tr(<>대상 광고를 제외하도록 배정한 홀드아웃 그룹의 전환율을 비교 기준으로 삼은 <strong>증분 전환 추정치 {fmtNum(inc)}건</strong>입니다. 실제 배정·오염·추적 조건이 확인되지 않으면 탐색적 차이로 해석합니다.</>, <>Using the conversion rate of the group assigned to withhold the target ads gives an estimate of <strong>{fmtNum(inc)} incremental conversions</strong>. Treat it as an exploratory difference unless assignment, contamination and tracking conditions are verified.</>)}{r.iroas != null && <> iROAS {r.iroas.toFixed(2)}× — {r.iroas >= 1 ? tr("추정 증분 매출이 광고비 이상입니다. 마진과 다른 비용을 반영하지 않아 이익 여부를 뜻하지 않습니다.", "Estimated incremental revenue is at least as large as ad spend. This excludes margins and other costs and does not establish profitability.") : tr("추정 증분 매출이 광고비보다 작습니다. 추정의 불확실성과 설계 조건을 함께 확인하세요.", "Estimated incremental revenue is below ad spend. Check uncertainty and design conditions alongside this estimate.")}</>}
+          <strong>{tr("쉽게 말하면:", "In plain terms:")}</strong> {tr(<>대상 광고를 제외하도록 배정한 홀드아웃 그룹의 전환율을 비교 기준으로 삼은 <strong>증분 전환 추정치 {fmtNum(inc)}건</strong>입니다. 실제 배정·오염·추적 조건이 확인되지 않으면 탐색적 차이로 해석합니다.</>, <>Using the conversion rate of the group assigned to withhold the target ads gives an estimate of <strong>{fmtNum(inc)} incremental conversions</strong>. Treat it as an exploratory difference unless assignment, contamination and tracking conditions are verified.</>)}{r.iroas != null && <> iROAS {iRoasLabel(r.iroas)} — {spendComparison(r.iroas,locale)} {tr("마진과 다른 비용을 반영하지 않아 이익 여부를 뜻하지 않습니다.", "This excludes margins and other costs and does not establish profitability.")}</>}
         </p></div></div>
       )}
       <div className="callout warn" style={{ marginTop: "8px" }}><div className="ico">!</div><div className="body"><p style={{ margin: 0, fontSize: "var(--fs-xs)", lineHeight: 1.6 }}>
@@ -817,22 +833,27 @@ function SuppressionView({ csvData, currency, locale = "ko", frame }) {
 /* ── ②③ 전후 비교 (pre/post) ── */
 function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
   const tr = useCallback((ko, en) => (locale === "en" ? en : ko), [locale]);
-  const headers = useMemo(() => csvData.headers || [], [csvData.headers]);
-  // 컬럼 자동 감지
-  const dateCol = useMemo(() => headers.find((h) => (csvData.raw || []).slice(0, 5).some((r) => looksDate(r[h]))) || headers[0], [headers, csvData.raw]);
-  const numericCols = useMemo(() => headers.filter((h) => h !== dateCol && (csvData.raw || []).slice(0, 8).some((r) => Number.isFinite(num(r[h])))), [headers, dateCol, csvData.raw]);
-  const groupCols = useMemo(() => headers.filter((h) => h !== dateCol && !numericCols.includes(h)), [headers, dateCol, numericCols]);
-  const [metricCol, setMetricCol] = useSavedToolInput("5-23", "metricCol", numericCols[0] || "");
-  const [groupCol, setGroupCol] = useSavedToolInput("5-23", "groupCol", groupCols[0] || "");
-  const [useDiD, setUseDiD] = useSavedToolInput("5-23", "useDiD", !!groupCols.length);
-  const [controlGroup, setControlGroup] = useSavedToolInput("5-23", "controlGroup", "");
-  const [treatmentGroup, setTreatmentGroup] = useSavedToolInput("5-23", "treatmentGroup", "");
-  const groupVals = useMemo(() => groupCol ? [...new Set((csvData.raw || []).map((r) => String(r[groupCol]).trim()).filter(Boolean))] : [], [csvData.raw, groupCol]);
-  const detectedControl = groupVals.find((g) => /control|대조|holdout/i.test(g));
-  const selectedControl = groupVals.includes(controlGroup) ? controlGroup : detectedControl;
-  const selectedTreatment = groupVals.includes(treatmentGroup) && treatmentGroup !== selectedControl
-    ? treatmentGroup
-    : groupVals.find((g) => g !== selectedControl);
+  const {dateCol,numericCols,groupCols,defaultMetric,defaultGroup} =
+    useMemo(() => prePostColumns(csvData, locale), [csvData,locale]);
+  const restored = frame.restore?.inputs;
+  const initialOptions = {preferInitial:!!restored};
+  const [metricInput, setMetricCol] = useSavedToolInput("5-23", "metricCol", restored?.metricCol ?? defaultMetric, initialOptions);
+  const [groupInput, setGroupCol] = useSavedToolInput("5-23", "groupCol", restored?.groupCol ?? defaultGroup, initialOptions);
+  const groupCol = groupInput === "" || groupCols.includes(groupInput) ? groupInput : defaultGroup;
+  const metricCol = numericCols.includes(metricInput) && metricInput !== groupCol ? metricInput
+    : numericCols.find(key=>key!==groupCol) || "";
+  const [adjust, setUseDiD] = useSavedToolInput("5-23", "useDiD", restored?.useDiD ?? !!defaultGroup, initialOptions);
+  const useDiD = !!groupCol && adjust;
+  const [controlGroup, setControlGroup] = useSavedToolInput("5-23", "controlGroup", restored?.selectedControl || "", initialOptions);
+  const [treatmentGroup, setTreatmentGroup] = useSavedToolInput("5-23", "treatmentGroup", restored?.selectedTreatment || "", initialOptions);
+  const groupVals = useMemo(() => groupCol ? [...new Set(csvData.raw.map(r => String(r[groupCol] ?? "").trim()).filter(Boolean))] : [], [csvData.raw, groupCol]);
+  // Only explicit role names carry meaning. Neither numeric sort order nor the
+  // other ID left over after a selection tells us who received the intervention.
+  const explicitRole = pattern => groupVals.find(value=>pattern.test(value)) || "";
+  const selectedControl = groupVals.includes(controlGroup) ? controlGroup : explicitRole(/^(control|holdout|대조군?|통제군?)$/i);
+  const treatment = groupVals.includes(treatmentGroup) ? treatmentGroup : explicitRole(/^(treatment|test|exposed|처리군?|실험군?)$/i);
+  const selectedTreatment = treatment !== selectedControl ? treatment : "";
+  const missingRoles = Boolean(groupCol && (!selectedTreatment || (useDiD && !selectedControl)));
 
   const dates = useMemo(() => [...new Set((csvData.raw || []).map((r) => normalizeIncrDate(r[dateCol])).filter(Boolean))].sort(), [csvData.raw, dateCol]);
   const selectedTreatmentDates = useMemo(() => {
@@ -842,10 +863,11 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
       : rows;
     return aggregateDailyMetric(treatmentRows, dateCol, metricCol).map((point) => point.date);
   }, [csvData.raw, groupCol, selectedTreatment, dateCol, metricCol]);
-  const [cutoff, setCutoff] = useSavedToolInput("5-23", "cutoff", "");
+  const [cutoff, setCutoff] = useSavedToolInput("5-23", "cutoff", restored?.effCutoff || "", initialOptions);
   // 예시 데이터는 켠/끈 시점을 함께 싣는다(demoData). 사용자가 고르면 그 값이 이긴다.
-  const effCutoff = cutoff || (isDemoData(csvData) ? csvData.designCutoff || "" : "");
-  const design = useCausalDesign(`${computeAnalyzeSig(csvData)}|${direction}|${effCutoff}|${metricCol}|${groupCol}|${selectedControl}|${selectedTreatment}|${useDiD}`);
+  const effCutoff = dates.slice(1).includes(cutoff) ? cutoff : (isDemoData(csvData) ? csvData.designCutoff || "" : "");
+  const design = useCausalDesign(`${computeAnalyzeSig(csvData)}|${direction}|${effCutoff}|${metricCol}|${groupCol}|${selectedControl}|${selectedTreatment}|${useDiD}`, false, frame.restore?.design);
+  const limitations = designGuidance(design.values,false,locale);
   const chartInst = useRef(null);
 
   const selectedInputAudit = useMemo(() => {
@@ -871,7 +893,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
   const hasInvalidSelectedRows = selectedInputAudit.invalidRows > 0;
 
   const result = useMemo(() => {
-    if (!metricCol || !effCutoff || hasInvalidSelectedRows) return null;
+    if (!metricCol || !effCutoff || hasInvalidSelectedRows || missingRoles) return null;
     const rows = csvData.raw || [];
     const ctrlVal = selectedControl;
     const treatVal = selectedTreatment;
@@ -892,9 +914,9 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
       if (c.pre.length && c.post.length) control = c;
     }
     return INCR_PREPOST.compute({ pre: t.pre, post: t.post, direction, control });
-  }, [csvData.raw, metricCol, groupCol, selectedControl, selectedTreatment, effCutoff, dateCol, useDiD, direction, hasInvalidSelectedRows]);
+  }, [csvData.raw, metricCol, groupCol, selectedControl, selectedTreatment, effCutoff, dateCol, useDiD, direction, hasInvalidSelectedRows, missingRoles]);
 
-  const isDiDBlocked = useDiD && !!effCutoff && !hasInvalidSelectedRows && (!result?.did || result.did.ok !== true);
+  const isDiDBlocked = useDiD && !missingRoles && !!effCutoff && !hasInvalidSelectedRows && (!result?.did || result.did.ok !== true);
   const r = isDiDBlocked ? null : result;
 
   // 라인 차트 (treatment 시계열 + cutoff 마커 + pre/post 평균선)
@@ -950,6 +972,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
   const displayPreN = isDiD ? r.did.pairedPreN : r?.nPre;
   const displayPostN = isDiD ? r.did.pairedPostN : r?.nPost;
   const totalEffect = isDiD ? r.did.incrementalTotal : r?.incrementalTotal;
+  const difference = isDiD ? didReadout(r.did, locale) : null;
   const unmatchedDateCount = isDiD ? (r.did.unmatchedTreatmentDates || 0) + (r.did.unmatchedControlDates || 0) : 0;
   const lost = direction === "off";
   const sigP = isDiD ? (r?.did?.sig?.pValue ?? null) : (r?.sig?.pValue ?? r?.sig?.p ?? null);
@@ -962,7 +985,17 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
   // 결론 카드 props + 다운로드(계산된 인사이트). 엔진 결과 재사용.
   const card = r && (() => {
     const change = `${effVal >= 0 ? "+" : ""}${fmtNum(effVal, 1)}`;
-    const headline = !design.ready
+    const headline = limitations.blocked
+      ? (difference?.text || tr("전환 전후 일평균 변화는 "+change+"입니다.","The observed daily change is "+change+".")) +
+        tr(" 설계 조건상 탐색용 수치입니다."," Design limits make this exploratory.")
+      : difference
+      ? tr(
+          (lost ? "광고 종료 전후 " : "광고 시작 전후 ") + difference.text + (design.ready
+            ? " 이 차이만으로 인과효과를 확정할 수 없습니다." : " 비교 조건을 확인하기 전에는 탐색용 수치입니다."),
+          (lost ? "Around shutdown, " : "Around launch, ") + difference.text.replace(/^Daily/, "daily") + (design.ready
+            ? " This does not establish causation." : " Treat this as exploratory until the comparison is confirmed."),
+        )
+      : !design.ready
       ? tr(`${lost ? "끈" : "켠"} 뒤 일평균이 ${change} 변했지만, 비교 조건을 확인하기 전에는 탐색용 수치입니다.`, `The daily average changed by ${change} after turning it ${lost ? "off" : "on"}, but treat it as exploratory until the comparison is confirmed.`)
       : !sig
       ? tr(`전환 뒤 일평균이 ${change} 변했습니다. 현재 표본만으로 전환의 효과를 확정할 수 없습니다${isDiD ? " (대조군 자연변화 제거)" : ""}.`, `The daily average changed by ${change} after the switch. The current sample does not establish an effect of the switch${isDiD ? " (control's natural change removed)" : ""}.`)
@@ -973,9 +1006,9 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
         : effVal > 0
           ? tr(`켠 뒤 일평균이 ${change} 변했습니다 — 신규 실행과 연관된 증가 후보입니다${isDiD ? " (대조군 자연변화 제거)" : ""}.`, `After turning it on, the daily average changed by ${change} — a candidate increase associated with the launch${isDiD ? " (control's natural change removed)" : ""}.`)
           : tr(`켠 뒤 일평균이 ${change} 변했습니다 — 신규 실행에 의한 증가는 확인되지 않습니다${isDiD ? " (대조군 자연변화 제거)" : ""}.`, `After turning it on, the daily average changed by ${change} — a launch-driven increase is not supported${isDiD ? " (control's natural change removed)" : ""}.`);
-    const points = [];
-    points.push({ cls: sig ? "good" : "muted", text: sig
-      ? tr(`통계적으로 유의합니다 (p=${sigP.toFixed(4)}).`, `Statistically significant (p=${sigP.toFixed(4)}).`)
+    const points = limitations.reasons.map(text=>({cls:"muted",text}));
+    points.push({ cls: sig && !limitations.blocked ? "good" : "muted", text: sig
+      ? tr(`통계적으로 유의합니다 (${formatExperimentP(sigP,true)}).`, `Statistically significant (${formatExperimentP(sigP,true)}).`)
       : hasSignificance
         ? tr(`현재 표본에서는 통계적으로 유의하지 않습니다 (p=${sigP.toFixed(3)}) — 사전 계획한 기간·표본까지만 유지한 뒤 재판정하세요.`, `The current sample is not statistically significant (p=${sigP.toFixed(3)}). Continue only to the pre-planned duration or sample size, then reassess.`)
         : tr("공통 날짜와 변동이 부족해 유의성을 추정할 수 없습니다.", "Significance cannot be estimated because there are too few common dates or too little variation.") });
@@ -983,19 +1016,16 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
     if (isDiD) points.push({ cls: "muted", text: tr(`사전추세 위반은 발견되지 않았습니다 (격차 기울기 ${fmtNum(r.did.pretrend.slopePerDay, 2)}/일 · p=${r.did.pretrend.pValue.toFixed(3)}). 이는 평행추세를 증명하는 검정은 아닙니다.`, `No pretrend violation was detected (gap slope ${fmtNum(r.did.pretrend.slopePerDay, 2)}/day · p=${r.did.pretrend.pValue.toFixed(3)}). This does not prove parallel trends.`) });
     if (!isDiD) points.push({ cls: "muted", text: tr("대조군을 넣어 DiD로 보정하면 계절·추세 영향을 줄일 수 있습니다.", "Adding a control group (DiD) reduces seasonality/trend effects.") });
     points.push({ cls: "muted", text: tr("무작위 실험이 아니면 인과를 단정하지 마세요.", "Don't assert causality unless this was a randomized experiment.") });
-    const stats = [
+    const stats = difference?.stats || [
       { label: tr("전환 전 평균(일)", "Pre avg (daily)"), value: fmtNum(displayPreMean, 1), detail: tr(`${displayPreN}일 기준`, `${displayPreN} days`) },
       { label: tr("전환 후 평균(일)", "Post avg (daily)"), value: fmtNum(displayPostMean, 1), detail: tr(`${displayPostN}일 기준`, `${displayPostN} days`) },
       { label: isDiD ? tr("순효과 Δ (DiD)", "Net Δ (DiD)") : tr("변화 Δ(일)", "Change Δ (daily)"), value: (effVal >= 0 ? "+" : "") + fmtNum(effVal, 1), detail: isDiD ? tr("대조군 변화 제거 · 하루", "Control-adjusted · daily") : tr("처리군 하루 평균 차이", "Treatment daily average difference") },
       { label: lost ? tr("총 손실(기간)", "Total loss") : tr("총 증분(기간)", "Total incremental"), value: (totalEffect >= 0 ? "+" : "") + fmtNum(totalEffect, 0) },
     ];
     const csvRows = [
-      [tr("전환 전 평균(일)", "Pre-cutoff daily average"), fmtNum(displayPreMean, 1)],
       ...designEvidenceTable(design.values, design.ready).rows,
-      [tr("전환 후 평균(일)", "Post-cutoff daily average"), fmtNum(displayPostMean, 1)],
-      [isDiD ? tr("순효과 Δ (DiD)", "Net effect Δ (DiD)") : tr("변화 Δ(일)", "Change Δ (daily)"), (effVal >= 0 ? "+" : "") + fmtNum(effVal, 1)],
-      [lost ? tr("총 손실(기간)", "Total loss (period)") : tr("총 증분(기간)", "Total incremental (period)"), (totalEffect >= 0 ? "+" : "") + fmtNum(totalEffect, 0)],
-      [tr("유의성 p", "Significance p"), hasSignificance ? sigP.toFixed(4) : tr("추정 불가", "Not estimable")],
+      ...stats.map(stat=>[stat.label, [stat.value, stat.detail].filter(Boolean).join(" · ")]),
+      [tr("유의성 p", "Significance p"), hasSignificance ? formatExperimentP(sigP) : tr("추정 불가", "Not estimable")],
       [tr("전환 시점", "Cutoff date"), effCutoff],
       [tr("방법", "Method"), isDiD ? "DiD" : (lost ? tr("종료 전후", "Shutdown pre/post") : tr("신규 전후", "Launch pre/post"))],
     ];
@@ -1027,23 +1057,23 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
     ? isDiD
       ? {
           conclusion: tr(
-            `${decisionSourcePeriod}의 식별된 DiD에서 ${metricCol} 순효과 ${decisionEffect}/일이 관측됐습니다. 무작위 실험이 아니므로 인과효과로 확정하지 않습니다.`,
-            `The identified DiD for ${decisionSourcePeriod} observed a net ${metricCol} effect of ${decisionEffect} per day. It is not a confirmed causal effect because the design was not randomized.`,
+            decisionSourcePeriod + " · " + metricCol + "에서 " + difference.text + " 이 차이만으로 인과효과를 확정할 수 없습니다.",
+            decisionSourcePeriod + " · " + metricCol + " observed in the two groups. " + difference.text + " This is not a confirmed causal effect.",
           ),
           action: tr(
-            "같은 대조군과 사전 정의한 전환 시점을 유지해 제한된 후속 기간의 DiD를 재검증한다",
-            "Keep the same control and pre-specified cutoff, then revalidate DiD over a limited follow-up window",
+            "같은 대조군과 사전 정의한 전환 시점으로 후속 DiD를 재검증한다 (현재 "+decisionEffect+"/일)",
+            "Keep the same control and pre-specified cutoff, then revalidate DiD over a limited follow-up window (currently "+decisionEffect+" per day)",
           ),
           hypothesis: tr(
             `후속 DiD에서도 ${metricCol} 순효과가 현재와 같은 방향이면 재현 가능한 신호로 볼 수 있을 것이다`,
             `A follow-up DiD showing the same direction for net ${metricCol} would support a reproducible signal`,
           ),
-          metric: tr(`${metricCol} 순효과 (DiD)`, `${metricCol} net effect (DiD)`),
+          metric: tr(metricCol+" 일평균 변화의 차이 (DiD)", metricCol+" daily difference in differences (DiD)"),
           baseline: "",
           sourcePeriod: decisionSourcePeriod,
           reviewQuestion: tr(
-            "후속 DiD에서 사전추세 위반 없이 같은 방향의 순효과가 재현됐는가?",
-            "Did the follow-up DiD reproduce the same net-effect direction without a pretrend violation?",
+            "후속 DiD에서 사전추세 위반 없이 현재 변화의 차이("+decisionEffect+"/일)와 같은 방향이 관측됐는가?",
+            "Without a pretrend violation, did follow-up DiD match the direction of "+decisionEffect+" per day?",
           ),
         }
       : {
@@ -1081,7 +1111,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
   const comparisonControls = (
     <div className="incr-prepost-setup">
         <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", alignItems: "flex-end" }}>
-          <Field label={tr("성과 지표", "Performance metric")}><select className="map-select" value={metricCol} onChange={(e) => setMetricCol(e.target.value)}>{numericCols.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+          <Field label={tr("성과 지표", "Performance metric")}><select className="map-select" value={metricCol} onChange={(e) => setMetricCol(e.target.value)}>{numericCols.filter(c=>c!==groupCol).map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
           <Field label={tr(`전환 시점 (${direction === "off" ? "끈" : "켠"} 날)`, `Cutoff date (day turned ${direction === "off" ? "off" : "on"})`)}>
             <select className="map-select" value={effCutoff} onChange={(e) => setCutoff(e.target.value)}>
               <option value="">{tr("운영 기록에서 선택", "Select from operations record")}</option>
@@ -1090,7 +1120,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
           </Field>
           {groupCols.length > 0 && (
             <>
-              <Field label={tr("그룹 컬럼 (대조군)", "Group column (control)")}><select className="map-select" value={groupCol} onChange={(e) => { const next = e.target.value; setGroupCol(next); setControlGroup(""); setTreatmentGroup(""); if (!next) setUseDiD(false); }}><option value="">{tr("(없음)", "(none)")}</option>{groupCols.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+              <Field label={tr("그룹 컬럼 (대조군)", "Group column (control)")}><select className="map-select" value={groupCol} onChange={(e) => { const next = e.target.value; setGroupCol(next); setControlGroup(""); setTreatmentGroup(""); setUseDiD(!!next); }}><option value="">{tr("(없음)", "(none)")}</option>{groupCols.filter(c=>c!==metricCol).map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
               {groupCol && <Field label={tr("대조군 값", "Control value")}><select className="map-select" value={selectedControl || ""} onChange={(e) => setControlGroup(e.target.value)}><option value="">{tr("선택", "Select")}</option>{groupVals.map((g) => <option key={g} value={g}>{g}</option>)}</select></Field>}
               {groupCol && <Field label={tr("처리군 값", "Treatment value")}><select className="map-select" value={selectedTreatment || ""} onChange={(e) => setTreatmentGroup(e.target.value)}><option value="">{tr("선택", "Select")}</option>{groupVals.filter((g) => g !== selectedControl).map((g) => <option key={g} value={g}>{g}</option>)}</select></Field>}
               <label style={{ fontSize: "var(--fs-xs)", display: "flex", alignItems: "center", gap: "6px" }}><input type="checkbox" checked={useDiD} onChange={(e) => setUseDiD(e.target.checked)} disabled={!groupCol} /> {tr("DiD (대조군으로 공통 변화 보정)", "DiD (adjust common change with a control)")}</label>
@@ -1138,11 +1168,16 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
         <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("선택한 데이터에 사용할 수 없는 행이 있어 분석을 중단했습니다", "Analysis stopped because the selected data contains unusable rows")}</strong><p>{tr(`총 ${selectedInputAudit.invalidRows.toLocaleString()}행입니다 (잘못된 날짜 ${selectedInputAudit.invalidDateRows.toLocaleString()}행 · 비어 있거나 숫자가 아닌 지표 ${selectedInputAudit.invalidMetricRows.toLocaleString()}행; 처리군 ${selectedInputAudit.treatment.invalidRows.toLocaleString()}행 · 대조군 ${selectedInputAudit.control.invalidRows.toLocaleString()}행). 값을 고치기 전에는 결과·차트·다운로드를 만들지 않습니다.`, `${selectedInputAudit.invalidRows.toLocaleString()} row(s) are affected (invalid date: ${selectedInputAudit.invalidDateRows.toLocaleString()} · blank or non-numeric metric: ${selectedInputAudit.invalidMetricRows.toLocaleString()}; treatment: ${selectedInputAudit.treatment.invalidRows.toLocaleString()} · control: ${selectedInputAudit.control.invalidRows.toLocaleString()}). No result, chart, or download is produced until these values are fixed.`)}</p></div></div>
       )}
 
-      {useDiD && (!selectedControl || !selectedTreatment) && (
-        <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("DiD에는 대조군과 처리군을 각각 지정해야 합니다", "DiD needs an explicit control and treatment group")}</strong><p>{tr("그룹 값이 자동으로 분명하지 않으면 위 선택기에서 두 그룹을 직접 고르세요. 선택 전에는 DiD 결론을 만들지 않습니다.", "If the group values are not unambiguous, select both groups above. No DiD conclusion is produced until they are chosen.")}</p></div></div>
+      {missingRoles && (
+        <div className="callout warn" role="status"><div className="body">
+          <strong>{useDiD ? tr("대조군과 처리군을 각각 지정하세요.", "Select both control and treatment.")
+            : tr("처리군을 지정하세요.", "Select the treatment group.")}</strong>
+          <p>{tr("그룹 번호만으로 광고 노출 여부를 판단할 수 없어요. 운영 기록을 확인하세요.",
+            "Group IDs do not tell us who was exposed. Check the experiment record.")}</p>
+        </div></div>
       )}
 
-      {effCutoff && !hasInvalidSelectedRows && !isDiDBlocked && !r && (
+      {effCutoff && !missingRoles && !hasInvalidSelectedRows && !isDiDBlocked && !r && (
         <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("전환 전·후에 모두 유효한 관측이 필요합니다", "Valid observations are required both before and after the cutoff")}</strong><p>{tr("선택한 지표와 전환 시점을 확인하세요. 한쪽 기간이 비어 있으면 결과를 만들지 않습니다.", "Check the selected metric and cutoff date. No result is produced when either side of the cutoff is empty.")}</p></div></div>
       )}
 
@@ -1161,7 +1196,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
             <ResultActionCard
               coreFigure={<div className="incr-prepost-chart">
                 <div className="incr-prepost-interval" aria-label={tr("변화 추정 범위", "Estimated change interval")}>
-                  <span>{tr("일평균 변화의 95% 신뢰구간", "95% confidence interval for daily change")}</span>
+                  <span>{isDiD ? tr("하루 변화의 차이(DiD) 95% 신뢰구간", "95% confidence interval for daily DiD") : tr("일평균 변화의 95% 신뢰구간", "95% confidence interval for daily change")}</span>
                   <strong>{Number.isFinite((isDiD ? r.did.sig : r.sig)?.ciLow95) && Number.isFinite((isDiD ? r.did.sig : r.sig)?.ciHigh95)
                     ? `${fmtNum((isDiD ? r.did.sig : r.sig).ciLow95, 1)} ~ ${fmtNum((isDiD ? r.did.sig : r.sig).ciHigh95, 1)}`
                     : tr("추정 불가", "Not estimable")}</strong>
@@ -1175,7 +1210,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
                   id: "prepost-effect",
                   question: lost ? tr("광고 종료 전후의 변화", "Change after stopping advertising") : tr("광고 시작 전후의 변화", "Change after starting advertising"),
                   rows: [{
-                    entity: isDiD ? tr("순효과 Δ (대조군 변화 제거, 하루)", "Net effect Δ (control change removed, daily)") : tr("변화 Δ (하루 평균)", "Change Δ (daily average)"),
+                    entity: isDiD ? tr("하루 변화의 차이(DiD)", "Daily difference in differences (DiD)") : tr("변화 Δ (하루 평균)", "Change Δ (daily average)"),
                     estimate: effVal,
                     low: (isDiD ? r.did.sig : r.sig)?.ciLow95 ?? null,
                     high: (isDiD ? r.did.sig : r.sig)?.ciHigh95 ?? null,
@@ -1232,6 +1267,7 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
                   limitations: [tr("단순 전후는 계절성·추세와 섞일 수 있고, DiD도 평행추세를 증명하지 않습니다. 유의성은 엔진 출력입니다.", "Simple pre/post can mix seasonality and trend; DiD does not prove parallel trends. Significance is an engine output.")],
                 },
               })}
+              onOpenProjects={() => frame.remember({metricCol,groupCol,selectedControl,selectedTreatment,effCutoff,useDiD}, design, Boolean(decisionPrefill))}
               decisionReview={Boolean(decisionPrefill)}
               decisionPrefill={design.ready ? decisionPrefill : null}
               analysisDetails={
@@ -1239,8 +1275,8 @@ function PrePostView({ csvData, direction, currency, locale = "ko", frame }) {
                   locale={locale}
                   statusLabel={!hasSignificance ? tr("유의성 추정 불가", "Significance not estimable") : sig ? tr("유의", "Significant") : tr("비유의", "Not significant")}
                   statusTone={sig ? "good" : "neutral"}
-                  metric={isDiD ? tr("순효과 Δ", "Net effect Δ") : tr("전후 변화 Δ", "Pre/post change Δ")}
-                  unit={tr("일평균 전환·기간 합계", "Daily average conversion; period total")}
+                  metric={isDiD ? tr("하루 변화의 차이(DiD)", "Daily difference in differences (DiD)") : tr("전후 변화 Δ", "Pre/post change Δ")}
+                  unit={metricCol + tr(" · 일평균과 기간 합계", " · daily mean and period total")}
                   meaning={tr("전후 비교 또는 대조군 보정(DiD) — 자동 인과 확정 아님", "Pre/post comparison or control-adjusted DiD — not automatically causal")}
                   sampleSize={{ label: tr("전·후 표본", "Pre / post sample"), value: `${displayPreN} / ${displayPostN}`, detail: isDiD ? tr("처리·대조 공통 관측일", "Common treatment-control dates") : tr("관측 일수", "Observed days") }}
                   interval={hasSignificance ? { label: tr("유의성", "Significance"), value: `p=${sigP.toFixed(4)}` } : null}

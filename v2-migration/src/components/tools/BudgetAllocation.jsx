@@ -1,4 +1,5 @@
 "use client";
+import PlotRows from "@/components/ds/PlotRows";
 import { efficiencyUnitLabel } from "@/lib/efficiencyUnits";
 import { objectParticle } from "@/lib/vocabulary/hangulMatch";
 import AllocationPreviewNotice from "@/components/ds/AllocationPreviewNotice";
@@ -18,7 +19,8 @@ import { allocationScenarioView } from "@/lib/analysis-results/allocationPresent
 import AllocationDistribution from "@/components/tools/AllocationDistribution";
 import AllocationScopeControl from "@/components/tools/AllocationScopeControl";
 import ResultPeriodPicker from "@/components/ds/ResultPeriodPicker";
-import ModalDialog from "@/components/ds/ModalDialog";
+import ModalDialog, { ModalTitle } from "@/components/ds/ModalDialog";
+import { budgetInputRange, budgetPeriodDays, formatBudgetInput, readBudgetAmount } from "@/lib/budgetPlanner/budgetInput";
 import { periodProblem } from "@/lib/analysisPeriod";
 import PillGroup from "@/components/ds/PillGroup";
 import Chart from "@/utils/chartGlobals";
@@ -51,12 +53,9 @@ import { allocationCostWorkbook } from "@/lib/analysis-export/allocationCostWork
 import DownloadHub from "@/components/ds/DownloadHub";
 import { buildResultManifest } from "@/lib/analysis-results/resultManifest";
 import { CHART_THEME, getCssVar } from "@/utils/chartUtils";
-import { showToast } from "@/utils/toast";
 import { fmtCurrencyCompact, sourceCurrencyOf } from "@/utils/format";
 import {
   getRowGroupKey,
-  allocParseNum,
-  allocFmtNum,
   computeAllocSummary,
   isAllocationFullyFunded,
   selectBudgetForTarget,
@@ -114,24 +113,14 @@ function fmtGoalMetric(value, metric, currency) {
   return fmtCurrency(value, currency, { metric: true });
 }
 
-function formatBudgetInput(value, currency) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return "";
-  if (currency === "USD") {
-    return parsed.toLocaleString("en-US", {
-      maximumFractionDigits: 2,
-    });
-  }
-  return allocFmtNum(parsed);
-}
-
-function sanitizeBudgetInput(value, currency) {
-  if (currency !== "USD") return String(value).replace(/[^\d,]/g, "");
-  const [whole = "", ...fractionParts] = String(value)
-    .replace(/[^\d.,]/g, "")
-    .replace(/,/g, "")
-    .split(".");
-  return fractionParts.length ? `${whole}.${fractionParts.join("").slice(0, 2)}` : whole;
+function budgetErrorText(error, currency, tr) {
+  if (error === "empty") return tr("예산을 입력하세요.", "Enter a budget.");
+  if (error === "zero") return tr("예산은 0보다 커야 합니다.", "Budget must be greater than zero.");
+  if (error === "large") return tr("정확히 표시할 수 있는 금액을 초과했습니다.", "Amount too large to display accurately.");
+  if (error === "precision") return currency === "USD"
+    ? tr("달러는 소수 둘째 자리까지 입력하세요.", "Use at most two decimal places for USD.")
+    : tr("원화는 1원 단위로 입력하세요.", "Use whole won for KRW.");
+  return tr("양수로 입력하세요. 쉼표는 천 단위에만 쓸 수 있어요.", "Enter a positive amount. Use commas only between groups of three digits.");
 }
 
 function getMetricUnitLabel(metric, locale = "ko") {
@@ -149,6 +138,21 @@ function getCostMetricLabel(metric) {
   if (metric === "pu_d7") return "CPA";
   if (metric === "revenue_d7") return "ROAS";
   return "CPR";
+}
+
+export function allocationMetricText(metric, locale = "ko") {
+  const unitLabel = getMetricUnitLabel(metric, locale);
+  const metricLabel = getCostMetricLabel(metric);
+  const en = locale === "en";
+  const resultsLabel = en && !isRoasMetric(metric) ? unitLabel + "s" : unitLabel;
+  return {
+    unitLabel, metricLabel, resultsLabel,
+    projected: en ? `Projected ${resultsLabel}` : `예상 ${unitLabel}`,
+  };
+}
+
+function formatProjectedResult(value, metric, currency, resultsLabel) {
+  return isRoasMetric(metric) ? fmtCurrency(value, currency) : `${formatNumberK(value)} ${resultsLabel}`;
 }
 
 /* 내부 CPR → 표시용 metric 값. ROAS면 1/CPR(배수), 아니면 CPR 그대로. */
@@ -392,7 +396,9 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       .replace("· 정규화 (0~1)", "· normalized (0–1)"),
   }), [locale]);
   const csvData = useAppStore((state) => state.csvData);
-  const recipeControl = useAllocationRecipe(csvData);
+  const displayCurrency = useAppStore((state) => state.displayCurrency);
+  const currency = sourceCurrencyOf(csvData, displayCurrency);
+  const recipeControl = useAllocationRecipe(csvData, currency);
   const accountRecipes = useAccountRecipes("5-3", recipeControl.vocabulary);
   const recipe = recipeControl.fold.state;
   const hiddenBlocks = recipe.view.hidden;
@@ -402,6 +408,28 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   // 바로 진입한다. objective 미선택은 basis 기본값으로 폴백(effectiveObjective/metric)이라
   // allocation이 즉시 계산된다. 상세 설정(step 1)·곡선 검증(step 2)은 컨트롤 바·링크로 여전히 접근.
   const [step, setStep] = useState(3);
+  // Only a deliberate wizard transition moves focus, never an initial visit or a recalculation.
+  const pendingStep = useRef(null);
+  const goToStep = (next) => {
+    if (step === next) return;
+    pendingStep.current = next;
+    setStep(next);
+  };
+  useEffect(() => {
+    if (pendingStep.current !== step) return;
+    const frame = requestAnimationFrame(() => {
+      pendingStep.current = null;
+      const target = step === 2 ? document.querySelector("#s-verify h2")
+        : document.querySelector("#s-controls #prism-total-budget-exact, #s-controls #prism-efficiency-target")
+          || document.querySelector("#s-result .result-action-card__headline")
+          || document.querySelector("#s-controls .alloc-condition__edit");
+      if (!target) return;
+      if (target.matches("h2")) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "center", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [step]);
   const [methodOpen, setMethodOpen] = useState(false);
   const [plannerSettingsOpen, setPlannerSettingsOpen] = useState(false);
   const [conditionsOpen, setConditionsOpen] = useState(false);
@@ -430,8 +458,14 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   const { targetValue: setTargetValue } = recipeControl.setters;
   const { budgetPeriod: budgetPeriod } = recipeControl.controls;
   const { budgetPeriod: setBudgetPeriod } = recipeControl.setters; // daily | monthly
-  const { budget: budget } = recipeControl.controls;
-  const { budget: setBudget } = recipeControl.setters;
+  // Do not persist malformed pasted text or leave the previous valid amount in the recipe.
+  const [invalidBudgetText, setInvalidBudgetText] = useState(null);
+  const budget = recipeControl.controls.budget || invalidBudgetText || "";
+  const setBudget = (text) => {
+    const invalid = Boolean(readBudgetAmount(text, currency).error);
+    setInvalidBudgetText(invalid ? text : null);
+    recipeControl.setters.budget(invalid ? "" : text);
+  };
   const [budgetAutoDefaulted, setBudgetAutoDefaulted] = useState(false); // 최초 진입 시 최근 일예산 합계로 1회 채움
   const { recentDays: recentDays } = recipeControl.controls;
   const { recentDays: setRecentDays } = recipeControl.setters;
@@ -445,8 +479,6 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   const { holdLowConfidence: setHoldLowConfidence } = recipeControl.setters;
   // 효율 CSV 숫자는 환산하지 않는다. 업로드 때 선언한 원본 통화가 포맷과
   // 최적화 step의 단위이며, 전역 값은 구 세션 데이터용 fallback일 뿐이다.
-  const displayCurrency = useAppStore((state) => state.displayCurrency);
-  const currency = sourceCurrencyOf(csvData, displayCurrency);
 
   // 최적화 목표 (필수) — metric을 파생. install|action|roas
   const { objective: objective } = recipeControl.controls;
@@ -755,18 +787,27 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   const sigOf = (f) => JSON.stringify({
     objective: f.objective,
     unitField: f.unitField,
-    countries: f.countries ? [...f.countries].sort() : null,
-    channels: f.channels ? [...f.channels].sort() : null,
+    countries: f.countries?.size ? [...f.countries].sort() : null,
+    channels: f.channels?.size ? [...f.channels].sort() : null,
     platform: f.platform,
   });
   const currentFilter = () => ({ objective, unitField, countries: selectedCountries, channels: selectedChannelsFilter, platform: platformFilter });
-  const filterSig = () => sigOf(currentFilter());
+  const filterSig = () => sigOf({ ...currentFilter(), objective: effectiveObjective });
   const [appliedSig, setAppliedSig] = useState(null);   // 검증(Step2)에 진입한 필터 시그
   const [verifiedSig, setVerifiedSig] = useState(null); // 검증 완료(Step3 가능)까지 확정된 시그
 
   // 필터 값 f를 실제 상태에 반영 + 시그 비교. f가 이전 적용과 같으면 재검증 스킵.
   const applyFiltersWith = (f) => {
     if (!f.objective) return;
+    // A result-first example can cover many countries. Opening its curves must not narrow it.
+    if (step === 3 && sigOf(f) === filterSig()) {
+      const sig = filterSig();
+      if (verifiedSig !== sig) {
+        setAppliedSig(sig);
+        goToStep(2);
+      }
+      return;
+    }
     // §12.14 국가 단일 강제 — 순수 채널별/캠페인별이면 국가 1개로 정규화.
     const nc = normalizeCountryForUnit(f.unitField, f.countries);
     const applied = { ...f, countries: nc };
@@ -777,8 +818,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     setSelectedChannelsFilter(applied.channels);
     setPlatformFilter(applied.platform);
     const sig = sigOf(applied);
-    if (sig === appliedSig) {
-      setStep(verifiedSig === sig ? 3 : 2); // 안 바뀜 → 검증 보존(완료했으면 바로 결과)
+    if (step !== 3 && sig === appliedSig) {
+      goToStep(verifiedSig === sig ? 3 : 2);
       return;
     }
     setGroupModels({});
@@ -786,15 +827,13 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     setVerifySelectedGroup(null);
     setAppliedSig(sig);
     setVerifiedSig(null);
-    setStep(2);
+    goToStep(2);
   };
   const applyFilters = () => applyFiltersWith(currentFilter()); // 위저드(Step1) 진행 버튼용
 
   // 일예산 환산 (월예산이면 ÷30)
-  const dailyBudget = useMemo(() => {
-    const raw = allocParseNum(budget) || 0;
-    return budgetPeriod === "monthly" ? raw / 30 : raw;
-  }, [budget, budgetPeriod]);
+  const { amount: budgetAmount, error: budgetError } = readBudgetAmount(budget, currency);
+  const dailyBudget = budgetError ? null : budgetAmount / budgetPeriodDays(budgetPeriod);
 
   // 각 곡선의 관측 최대 지출에서 전역 슬라이더의 상한을 만든다. 개별 채널에 수동
   // 상한을 입력시키지 않아도 추천안이 모델의 상단 관측값 밖으로 조용히 확장되지 않게 한다.
@@ -816,17 +855,11 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   );
   const budgetRange = useMemo(() => {
     const minUnit = currency === "USD" ? 0.01 : 10;
-    const fallback = observedDailyBudget > 0 ? observedDailyBudget : dailyBudget;
-    const max = Math.max(minUnit * 2, evidenceLimits.maxBudget || fallback || minUnit * 20);
+    const max = evidenceLimits.maxBudget;
     // 하한은 대상별 감액 한도의 합이다. 그보다 작은 예산은 하한을 지키며 나눌 수 없다.
     const min = Math.min(max, Math.max(minUnit, evidenceLimits.minBudget || 0));
-    const rawStep = max / 160;
-    const step =
-      currency === "USD"
-        ? Math.max(0.01, Math.round(rawStep * 100) / 100)
-        : Math.max(10, Math.round(rawStep / 10) * 10);
-    return { min, max, step, minUnit };
-  }, [currency, dailyBudget, evidenceLimits.maxBudget, evidenceLimits.minBudget, observedDailyBudget]);
+    return { min, max, minUnit };
+  }, [currency, evidenceLimits.maxBudget, evidenceLimits.minBudget]);
 
   // CPI/CPA/ROAS 목표의 초기값은 데이터에서 읽되, 사용자가 값을 고르면 그 값을
   // 보존한다. 목표 slider는 frontier 범위 안에서만 움직여 0/무한 목표를 만들지 않는다.
@@ -914,26 +947,27 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     targetPlan?.status === "met" || targetPlan?.status === "cap_reached";
   const hasCompleteEvidence =
     evidenceLimits.unavailableChannels.length === 0 && evidenceLimits.maxBudget > 0;
-  // 입력 칸은 통화 최소 단위로 반올림해 저장하므로 그보다 작은 차이는 같은 금액으로 본다.
-  const budgetEvidenceEpsilon = Math.max(
-    budgetRange.minUnit,
-    budgetRange.max * Number.EPSILON * 16,
-  );
+  const inputRange = budgetInputRange(budgetRange, budgetPeriod, currency);
+  const fixedDaily = hasCompleteEvidence && budgetRange.min === budgetRange.max ? budgetRange.max : null;
+  const changeBudgetPeriod = period => setBudgetPeriod(period, fixedDaily);
   const hasBudgetOutsideEvidence =
-    planningBasis === "budget" && dailyBudget > budgetRange.max + budgetEvidenceEpsilon;
+    planningBasis === "budget" && hasCompleteEvidence && budgetAmount > inputRange.max;
   // 이번 실행안은 대상별 감액 한도가 있다. 그 합보다 작은 예산은 한도를 지키며 나눌 수 없다.
   const hasBudgetBelowEvidence =
-    planningBasis === "budget" && dailyBudget > 0 && dailyBudget < budgetRange.min - budgetEvidenceEpsilon;
+    planningBasis === "budget" && hasCompleteEvidence && budgetAmount < inputRange.min;
+  const hasBudgetRange = hasCompleteEvidence && inputRange.available;
+  const hasAdjustableRange = hasBudgetRange && inputRange.max > inputRange.min;
+  const budgetInvalid = Boolean(budgetError || (hasCompleteEvidence && !inputRange.available) || hasBudgetOutsideEvidence || hasBudgetBelowEvidence);
   const isPlanActionable =
     planningBasis === "target"
       ? isTargetPlanActionable
-      : hasCompleteEvidence && !hasBudgetOutsideEvidence && !hasBudgetBelowEvidence && dailyBudget > 0;
+      : hasCompleteEvidence && !budgetInvalid && dailyBudget > 0;
   const plannedDailyBudget =
     planningBasis === "target"
       ? isTargetPlanActionable
         ? targetPlan?.candidate?.budget || 0
         : 0
-      : hasBudgetOutsideEvidence || hasBudgetBelowEvidence
+      : budgetInvalid
         ? 0
         : hasCompleteEvidence
           ? Math.min(budgetRange.max, Math.max(budgetRange.min, dailyBudget))
@@ -941,31 +975,11 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   // 목표 역산은 반응 곡선의 일 단위 지출을 기준으로만 정직하게 비교한다. 예산 입력
   // 모드에서 선택한 월/일 표시 설정은 target 모드 결과의 단위를 바꾸지 않는다.
   const planBudgetPeriod = planningBasis === "target" ? "daily" : budgetPeriod;
-  const budgetSliderValue = Math.min(
-    budgetRange.max,
-    Math.max(
-      budgetRange.min,
-      dailyBudget > 0 ? dailyBudget : observedDailyBudget || budgetRange.min,
-    ),
-  );
-  const setDailyBudgetFromControl = (nextDailyBudget) => {
-    const next = Number(nextDailyBudget);
-    if (!(next > 0)) return;
-    setBudget(formatBudgetInput(budgetPeriod === "monthly" ? next * 30 : next, currency));
-  };
-  const changeBudgetPeriod = (nextPeriod) => {
-    if (nextPeriod === budgetPeriod) return;
-    const raw = allocParseNum(budget);
-    if (raw != null) {
-      const currentDailyBudget = budgetPeriod === "monthly" ? raw / 30 : raw;
-      setBudget(formatBudgetInput(nextPeriod === "monthly" ? currentDailyBudget * 30 : currentDailyBudget, currency));
-    }
-    setBudgetPeriod(nextPeriod);
-  };
+  const budgetSliderValue = Math.min(inputRange.max, Math.max(inputRange.min, budgetAmount ?? inputRange.min));
 
   // 최근 일예산 합계로 총예산 기본값 산출(사용자 미입력 시). Step 전환 이벤트에서 호출(effect 회피).
   const applyBudgetDefault = () => {
-    if (budgetAutoDefaulted || (allocParseNum(budget) || 0) > 0) return;
+    if (!hasBudgetRange || budgetAutoDefaulted || budget || recipeControl.fold.state.data.allocation?.budget != null) return;
     if (observedDailyBudget > 0) {
       // 최근 일예산 합이 관측 지출 상한을 넘으면 기본값만으로 "실행안 없음"이 된다(예시 데이터에서
       // 실제로 그랬다). 기본값은 상한 안으로 둔다 — 사용자가 직접 넘기면 그때 안내한다.
@@ -975,7 +989,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       // 고정·감액 한도 때문에 나눌 수 있는 최소 예산이 지금 합계보다 클 수 있다 — 그때는 하한으로 올린다.
       const floor = Math.ceil((evidenceLimits.minBudget || 0) * unit) / unit;
       const seed = Math.min(Math.floor(cap * unit) / unit, Math.max(floor, Math.floor(Math.min(observedDailyBudget, cap) * unit) / unit));
-      setBudget(formatBudgetInput(budgetPeriod === "monthly" ? seed * 30 : seed, currency));
+      setBudget(formatBudgetInput(budgetRange.min === budgetRange.max ? inputRange.min : seed * inputRange.days, currency));
       setBudgetAutoDefaulted(true);
     }
   };
@@ -1033,7 +1047,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   });
   const hasPartiallyAllocatedPlan =
     isPlanActionable && plannedDailyBudget > 0 && !isAllocationFullyFundedPlan;
-  const canStorePlan = isPlanActionable && isAllocationFullyFundedPlan;
+  const hasFundedPlan = isPlanActionable && isAllocationFullyFundedPlan;
 
   // 배분 요약(이전 N일 vs 예상) — 총합계·결론 카드가 공유
   const summary = useMemo(() => {
@@ -1276,11 +1290,13 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
 
     // Step 전환 시 새로 마운트되는 캔버스는 최초 폭이 0으로 측정될 수 있음(§7 0px 함정) —
     // 레이아웃 안정 후 1회 resize로 강제 재측정.
-    requestAnimationFrame(() => chartInstance.current?.resize());
+    const frame = requestAnimationFrame(() => chartInstance.current?.resize());
 
     return () => {
+      cancelAnimationFrame(frame);
       if (chartInstance.current) {
         chartInstance.current.destroy();
+        chartInstance.current = null;
       }
     };
   }, [step, hasData, chartByChannel, effectiveMetric, recentDays, adv, hidePoints, chartChannels, normalizeMode, localizeAxisLabels, hiddenBlocks, setChartChannels, chartUnit, modelsMap]);
@@ -1303,7 +1319,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     }
     const ctx = scenarioChartRef.current.getContext("2d");
     if (scenarioChartInstance.current) scenarioChartInstance.current.destroy();
-    const unitLabel = getMetricUnitLabel(effectiveMetric, locale);
+    const { projected, resultsLabel } = allocationMetricText(effectiveMetric, locale);
     // 다크/라이트 자동 — index.html getCssVar 이식(§7 var()-literal 함정: 로컬 하드코딩 CHART_THEME 대신 실제 CSS 변수 읽기).
     const axisText = getCssVar("--text-muted") || "#6B7280";
     const axisGrid = getCssVar("--border") || "rgba(255,255,255,0.08)";
@@ -1313,7 +1329,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
         labels: scenarios.map((s) => `${s.m}×`),
         datasets: [
           {
-            label: tr(`예상 ${unitLabel}수`, `Projected ${unitLabel}s`),
+            label: projected,
             data: scenarios.map((s) => Math.round(s.totResults)),
             borderColor: CHART_THEME.primary,
             backgroundColor: getCssVar("--chart-primary-soft") || "rgba(143,177,255,0.18)",
@@ -1340,8 +1356,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             callbacks: {
               label: (c) =>
                 tr(
-                  `전체 예산 ${fmtCurrency(scenarios[c.dataIndex].budget, currency)} · 선택 국가 배분 ${fmtCurrency(scenarios[c.dataIndex].totCost, currency)} → ${Math.round(scenarios[c.dataIndex].totResults).toLocaleString()} ${unitLabel}`,
-                  `Total budget ${fmtCurrency(scenarios[c.dataIndex].budget, currency)} · Selected-country spend ${fmtCurrency(scenarios[c.dataIndex].totCost, currency)} → ${Math.round(scenarios[c.dataIndex].totResults).toLocaleString()} ${unitLabel}s`
+                  `전체 예산 ${fmtCurrency(scenarios[c.dataIndex].budget, currency)} · 선택 국가 배분 ${fmtCurrency(scenarios[c.dataIndex].totCost, currency)} → ${formatProjectedResult(scenarios[c.dataIndex].totResults, effectiveMetric, currency, resultsLabel)}`,
+                  `Total budget ${fmtCurrency(scenarios[c.dataIndex].budget, currency)} · Selected-country spend ${fmtCurrency(scenarios[c.dataIndex].totCost, currency)} → ${formatProjectedResult(scenarios[c.dataIndex].totResults, effectiveMetric, currency, resultsLabel)}`
                 ),
             },
           },
@@ -1353,7 +1369,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             grid: { color: axisGrid },
           },
           y: {
-            title: { display: true, text: tr(`예상 ${unitLabel}수`, `Projected ${unitLabel}s`), color: axisText },
+            title: { display: true, text: projected, color: axisText },
             ticks: { color: axisText },
             grid: { color: axisGrid },
           },
@@ -1385,7 +1401,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     }
     const ctx = curveChartRef.current.getContext("2d");
     if (curveChartInstance.current) curveChartInstance.current.destroy();
-    const unitLabel = getMetricUnitLabel(effectiveMetric, locale);
+    const { projected, resultsLabel } = allocationMetricText(effectiveMetric, locale);
     const axisText = getCssVar("--text-muted") || "#6B7280";
     const axisGrid = getCssVar("--border") || "rgba(255,255,255,0.08)";
     const xMax = rc.xMax;
@@ -1456,8 +1472,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                 const x = c.parsed.x;
                 const y = c.parsed.y;
                 return tr(
-                  `${ds} · 지출 ${fmtCurrency(x, currency)} → ${Math.round(y).toLocaleString()} ${unitLabel}`,
-                  `${ds} · Spend ${fmtCurrency(x, currency)} → ${Math.round(y).toLocaleString()} ${unitLabel}s`
+                  `${ds} · 지출 ${fmtCurrency(x, currency)} → ${formatProjectedResult(y, effectiveMetric, currency, resultsLabel)}`,
+                  `${ds} · Spend ${fmtCurrency(x, currency)} → ${formatProjectedResult(y, effectiveMetric, currency, resultsLabel)}`
                 );
               },
             },
@@ -1471,7 +1487,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             grid: { color: axisGrid },
           },
           y: {
-            title: { display: true, text: tr(`예상 ${unitLabel}수`, `Projected ${unitLabel}s`), color: axisText },
+            title: { display: true, text: projected, color: axisText },
             ticks: { color: axisText },
             grid: { color: axisGrid },
             beginAtZero: true,
@@ -1795,25 +1811,12 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       };
     });
     const healthyGroups = verifyRows.filter((r) => r.isHealthy && !r.isVerified).map((r) => r.ch);
-    const unverifiedCount = verifyRows.filter((r) => r.isVerified !== true).length;
     const selectedRow = verifyRows.find((r) => r.ch === effectiveVerifyGroup) || null;
 
     const finishVerification = () => {
-      // 네이티브 confirm()은 JS 스레드를 블로킹하고 앱 디자인과 안 맞음(§7 안티패턴) —
-      // 비차단 토스트 경고 후 그대로 진행(미검증 그룹은 자동 적합 모델을 그대로 사용).
-      if (unverifiedCount > 0) {
-        showToast({
-          title: tr("미검증 그룹 포함", "Includes unverified groups"),
-          body: tr(
-            `아직 검증되지 않은 그룹이 ${unverifiedCount}개 있습니다. 자동 적합 모델로 진행합니다.`,
-            `${unverifiedCount} group(s) haven't been verified yet. Proceeding with the auto-fitted model.`
-          ),
-          variant: "warning",
-        });
-      }
       applyBudgetDefault();
       setVerifiedSig(filterSig()); // 이 필터 조합으로 검증 완료 → 재적용 시 재검증 스킵(★1)
-      setStep(3);
+      goToStep(3);
     };
 
     return (
@@ -1841,7 +1844,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
         >
         <section className="block" id="s-verify">
           <div className="section-head">
-            <h2 className="section-title">{tr("데이터가 예산 변화에 반응했나?", "Did performance respond to budget changes?")}</h2>
+            <h2 className="section-title" tabIndex={-1}>{tr("데이터가 예산 변화에 반응했나?", "Did performance respond to budget changes?")}</h2>
             <div style={{ display: "flex", gap: "8px" }}>
               <button
                 className="btn secondary"
@@ -1861,13 +1864,13 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             </div>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "260px 1fr", gap: "1rem", alignItems: "start", marginTop: "0.75rem" }}>
+          <div className="allocation-verification-grid">
             {/* 좌측: 분석 단위 목록 (클릭하면 우측 산점도 갱신) */}
             <div className="card" style={{ padding: 0, overflow: "hidden" }}>
               <div style={{ background: "var(--bg-2)", padding: "10px 14px", borderBottom: "1px solid var(--border)", fontSize: "var(--fs-xs)", fontWeight: 600, color: "var(--text-secondary)" }}>
                 {tr("분석 단위 목록", "Analysis units")} <span>({verifyRows.length})</span>
               </div>
-              <div style={{ maxHeight: "500px", overflowY: "auto", background: "var(--bg-1)" }}>
+              <div className="allocation-verification-list">
                 {verifyRows.length === 0 ? (
                   <div style={{ padding: "16px", color: "var(--text-muted)", fontSize: "var(--fs-sm)" }}>
                     {tr(
@@ -1925,11 +1928,12 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
 
             {/* 우측: 선택된 단위 상세 (산점도 + 모델 선택 + 상세 설정 + 검증 요약) */}
             <div className="card" style={{ padding: "16px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", minHeight: "32px" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", minHeight: "32px" }}>
                 <h3 style={{ margin: 0, fontSize: "var(--fs-md)", fontWeight: 600 }}>{effectiveVerifyGroup || tr("그룹을 선택하세요", "Select a group")}</h3>
                 {effectiveVerifyGroup && (
                   <div style={{ display: "flex", gap: "6px" }}>
                     <select
+                      aria-label={tr("반응 곡선 모형", "Response curve model")}
                       value={groupModels[effectiveVerifyGroup] || "auto"}
                       onChange={(e) => {
                         const v = e.target.value;
@@ -2002,8 +2006,10 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     for (const ch of targets) { if (allSelected) next.delete(ch); else next.add(ch); }
     return next;
   });
-  const unitLabel = getMetricUnitLabel(effectiveMetric, locale);
-  const metricLabel = getCostMetricLabel(effectiveMetric);
+  const { unitLabel, metricLabel, projected, resultsLabel } = allocationMetricText(effectiveMetric, locale);
+  const marginalHint = isRoasMetric(effectiveMetric)
+    ? tr("한계 ROAS는 배분액을 10% 더 쓸 때 추가 예상 매출을 추가 비용으로 나눈 비율이에요.", "Marginal ROAS is projected extra revenue divided by extra spend for a 10% increase over the plan.")
+    : tr(`한계 ${metricLabel}는 배분액을 10% 더 쓸 때 예상되는 추가 ${unitLabel} 1건당 비용이에요.`, `Marginal ${metricLabel} is the projected cost per extra ${unitLabel} for a 10% increase over the plan.`);
   const roas = isRoasMetric(effectiveMetric);
   const totalCost = allocation.totalAllocated || 0;
   const totalResults = predictionComparison.next.results;
@@ -2033,6 +2039,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     const { tone, lines, text } = allocationHeadline({
       groups,
       change,
+      allFixed: fixedDaily != null,
       isRoas: roas,
       metricLabel,
       money: (value) => fmtCurrencyCompact(Math.round(value), { currency, locale }),
@@ -2042,13 +2049,23 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   })();
   const fmtActionResult = roas ? (value) => fmtCurrency(value, currency) : (value) => formatNumberK(value);
   const fmtActionMoney = (value) => fmtCurrencyCompact(value, { currency, locale });
+  const periodCosts = [summary?.prev.cost, plannedDailyBudget]
+    .map(value => value == null ? null : value * budgetPeriodDays(planBudgetPeriod));
+  const reportCosts = periodCosts.map(value => fmtCurrency(value, currency));
   const actionPoints = allocationActionPoints({ moves: actionMoves, issues: actionIssues, locale, metricLabel, resultLabel: unitLabel, fmtMoney: fmtActionMoney, fmtResult: fmtActionResult });
 
   const activeAllocationView = allocationView === "share" && hiddenBlocks.includes("s-bar") ? "changes" : allocationView;
   const activeCurveView = hiddenBlocks.includes(curveView === "efficiency" ? "s-scatter" : "s-response")
     ? (hiddenBlocks.includes("s-scatter") ? "response" : "efficiency") : curveView;
   // 실행안이 없을 때 배분안의 세 보기(변경 요약·전체 배분표·비중)가 같은 문장으로 비어 있는 이유를 말한다.
-  const noPlanNote = <p>{tr("현재 입력으로 실행 가능한 배분안이 없습니다. 예산 범위와 확인 항목을 검토하세요.", "No actionable allocation is available for these inputs. Review the budget range and checks.")}</p>;
+  const comparisonHeld = hasFundedPlan && verdict?.lines[0]?.kind === "hold";
+  const canStorePlan = hasFundedPlan && !comparisonHeld;
+  const comparisonNote = fixedDaily != null
+    ? tr("모든 대상의 배분액이 고정되어 두 안의 성과를 비교할 수 없습니다. 분석 기간을 늘려 지출과 성과가 달라진 날짜를 포함하세요.",
+      "All allocations are fixed. The two plans cannot be compared. Extend the analysis period to include days with different spend and outcomes.")
+    : tr("같은 모형으로 두 안의 성과를 추정할 수 없습니다. 분석 기간과 대상별 관측 자료를 확인하세요.",
+      "The model cannot estimate both plans. Check the analysis period and the observations for each target.");
+  const noPlanNote = <p>{comparisonHeld ? comparisonNote : tr("현재 입력으로 실행 가능한 배분안이 없습니다. 예산 범위와 확인 항목을 검토하세요.", "No actionable allocation is available for these inputs. Review the budget range and checks.")}</p>;
   const resultWorkspace = <AllocationResultWorkspace value={resultView} onChange={setResultView} locale={locale} panels={{
     allocation: <>
       <PillGroup className="allocation-result-subview" ariaLabel={tr("배분안 표시", "Allocation display")} value={activeAllocationView} onChange={setAllocationView} options={[
@@ -2057,7 +2074,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
         { value: "share", label: tr("비중", "Share"), disabled: hiddenBlocks.includes("s-bar") },
       ]} />
       <div hidden={activeAllocationView !== "changes"}>
-        {canStorePlan ? <ToolCoreFigure embedded
+        {hasFundedPlan ? <ToolCoreFigure embedded
             figure={budgetShiftFigure({
               metric: effectiveMetric,
               baseline: "modeled",
@@ -2141,23 +2158,26 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
           <p style={{ color: "var(--text-secondary)", fontSize: "var(--fs-sm)", margin: "0 0 0.5rem" }}>
             {rollupLevel === "detail"
               ? tr(
-                  <>각 행은 <strong>변경안의 모형 예상</strong>입니다. 아래의 현재안도 같은 곡선으로 계산합니다. 관측값과 모형값의 차이는 예산 조정 효과가 아닙니다. 조정은 위의 전역 예산 또는 목표 슬라이더에서 합니다.</>,
-                  <>Each row shows the <strong>modeled plan</strong>, with the current plan evaluated on the same curve below it. Observed-to-modeled gaps are not allocation effects. Adjust the global budget or target slider above.</>
+                  <>현재안과 변경안은 같은 모형의 예상치입니다. 적합도는 과거 자료에 곡선이 맞는 정도입니다. 최근 지출이 관측 범위 안에 있는지는 별도로 확인하세요.</>,
+                  <>Both plans use the same model. Curve fit describes how well the model fits past data. Check recent spend against the observed range separately.</>
                 )
               : tr(
                   <>최소 단위 분배 결과를 <strong>{rollupLevels.find(([k]) => k === rollupLevel)?.[1]}</strong> 기준으로 합칩니다. 현재안과 변경안은 같은 모형 비교이며, 효율은 합계에서 재계산합니다. 관측값은 별도 표시합니다.</>,
-                  <>This groups allocations by <strong>{rollupLevels.find(([k]) => k === rollupLevel)?.[1]}</strong>. Both plans use the same models; efficiency is recalculated from totals. Observations are labeled separately.</>
+                  <>This groups allocations by <strong>{rollupLevels.find(([k]) => k === rollupLevel)?.[1]}</strong>. Both plans use the same models. Efficiency is recalculated from totals. Observations are labeled separately.</>
                 )}
           </p>
+          {rollupLevel === "detail" && <p className="text-muted" style={{ fontSize: "var(--fs-sm)", marginBottom: "0.75rem" }}>{marginalHint}</p>}
+          <button type="button" className="btn secondary" style={{ marginBottom: "0.75rem" }}
+            onClick={adjustPlan}>{tr("예산·목표 조정", "Adjust budget or target")}</button>
           {rollupLevel !== "detail" && rollupRows ? (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={tr("집계 배분표", "Grouped allocations")}>
               <table className="data" style={{ fontSize: "var(--fs-xs)" }}>
                 <thead>
                   <tr>
                     <th style={{ minWidth: "150px" }}>{rollupLevels.find(([k]) => k === rollupLevel)?.[1]}</th>
                     <th style={{ textAlign: "right" }}>{tr("배분 비용", "Allocated cost")}</th>
-                    <th style={{ textAlign: "right" }}>{tr(`예상 ${unitLabel}`, `Projected ${unitLabel}s`)}</th>
-                    <th style={{ textAlign: "right" }}>{tr(`예상 ${roas ? "ROAS" : "CPR"}`, `Projected ${roas ? "ROAS" : "CPR"}`)}</th>
+                    <th style={{ textAlign: "right" }}>{projected}</th>
+                    <th style={{ textAlign: "right" }}>{tr(`예상 ${metricLabel}`, `Projected ${metricLabel}`)}</th>
                     <th style={{ textAlign: "right" }}>{tr("비중", "Share")}</th>
                   </tr>
                 </thead>
@@ -2166,7 +2186,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                     <tr key={g.channel}>
                       <td>{g.channel}</td>
                       <td className="tnum" style={{ textAlign: "right" }}>{fmtCurrency(Math.round(g.cost), currency)}<small className="alloc-prev">{g.prevDaily > 0 ? `${tr("이전", "Prior")} ${fmtCurrency(Math.round(g.prevDaily), currency)}` : ""}</small></td>
-                      <td className="tnum" style={{ textAlign: "right" }}>{g.results > 0 ? formatNumberK(g.results, 0) : "—"}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {g.prevRes != null ? formatNumberK(g.prevRes, 0) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {g.observedRes != null ? formatNumberK(g.observedRes, 0) : "—"}</small></td>
+                      <td className="tnum" style={{ textAlign: "right" }}>{g.results > 0 ? fmtActionResult(g.results) : "—"}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {g.prevRes != null ? fmtActionResult(g.prevRes) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {g.observedRes != null ? fmtActionResult(g.observedRes) : "—"}</small></td>
                       <td className="tnum" style={{ textAlign: "right" }}>{g.cpr != null ? fmtCostMetric(g.cpr, effectiveMetric, currency) : "—"}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {g.prevCpr != null ? fmtCostMetric(g.prevCpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {g.observedRes > 0 ? fmtCostMetric(g.prevDaily / g.observedRes, effectiveMetric, currency) : "—"}</small></td>
                       <td className="tnum" style={{ textAlign: "right" }}><strong>{(g.weight * 100).toFixed(1)}%</strong><small className="alloc-prev">{g.prevShare > 0 ? `${tr("이전", "Prior")} ${g.prevShare.toFixed(1)}%` : ""}</small></td>
                     </tr>
@@ -2174,7 +2194,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                   <tr style={{ background: "var(--bg-2)", fontWeight: "600", borderTop: "2px solid var(--border)" }}>
                     <td style={{ textAlign: "right", paddingRight: "16px" }}>{tr("합계", "Total")}</td>
                     <td className="tnum" style={{ textAlign: "right" }}>{fmtCurrency(totalCost, currency)}<small className="alloc-prev">{prevTotalDaily > 0 ? `${tr("이전", "Prior")} ${fmtCurrency(Math.round(prevTotalDaily), currency)}` : ""}</small></td>
-                    <td className="tnum" style={{ textAlign: "right" }}>{totalResults != null ? formatNumberK(totalResults, 0) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.results != null ? formatNumberK(predictionComparison.current.results, 0) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {formatNumberK(summary?.prev.results, 0)}</small></td>
+                    <td className="tnum" style={{ textAlign: "right" }}>{totalResults != null ? fmtActionResult(totalResults) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.results != null ? fmtActionResult(predictionComparison.current.results) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {fmtActionResult(summary?.prev.results)}</small></td>
                     <td className="tnum" style={{ textAlign: "right" }}>{avgCpr != null ? fmtCostMetric(avgCpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.cpr != null ? fmtCostMetric(predictionComparison.current.cpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}</small></td>
                     <td className="tnum" style={{ textAlign: "right" }}>100.0%</td>
                   </tr>
@@ -2182,15 +2202,15 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
               </table>
             </div>
           ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={tr("상세 배분표", "Detailed allocations")}>
             <table className="data" style={{ fontSize: "var(--fs-xs)" }}>
               <thead>
                 <tr>
-                  <th style={{ minWidth: "150px" }}>{tr("채널 (검증 통과)", "Channel (verified)")}</th>
+                  <th style={{ minWidth: "150px" }}>{tr(`${efficiencyUnitLabel(unitField, "ko")} · 곡선 적합도`, "Target · Curve fit")}</th>
                   <th style={{ textAlign: "right" }}>{tr("배분 비용", "Allocated cost")}</th>
-                  <th style={{ textAlign: "right" }}>{tr(`예상 ${unitLabel}`, `Projected ${unitLabel}s`)}</th>
-                  <th style={{ textAlign: "right" }}>{tr(`예상 ${roas ? "ROAS" : "CPR"}`, `Projected ${roas ? "ROAS" : "CPR"}`)}</th>
-                  <th style={{ minWidth: "96px", textAlign: "right" }} title={tr("현 지출점에서 지출을 조금 늘렸을 때 추가 1건당 비용(한계효율). 평균보다 나쁘면 증액을 신중히.", "Cost per additional conversion when spending a bit more at the current point (marginal efficiency). Worse than average → scale up cautiously.")}>{tr(`한계 ${roas ? "ROAS" : "CPR"}`, `Marginal ${roas ? "ROAS" : "CPR"}`)}</th>
+                  <th style={{ textAlign: "right" }}>{projected}</th>
+                  <th style={{ textAlign: "right" }}>{tr(`예상 ${metricLabel}`, `Projected ${metricLabel}`)}</th>
+                  <th style={{ minWidth: "96px", textAlign: "right" }} title={marginalHint}>{tr(`한계 ${metricLabel}`, `Marginal ${metricLabel}`)}</th>
                   <th style={{ textAlign: "right" }}>{tr("비중", "Share")}</th>
                 </tr>
               </thead>
@@ -2218,7 +2238,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                       const mCpr = allocMarginalCpr(wrap, it.cost);
                       const conf = allocConfidence(wrap);
                       return (
-                        <tr key={it.channel} className={isZero ? "alloc-row-zero" : ""}>
+                        <tr key={it.channel} data-budget-row={it.channel} tabIndex={-1} className={isZero ? "alloc-row-zero" : ""}>
                           <td>
                             <div className="alloc-ch-name" style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                               <span className="sw" style={{ display: "inline-block", width: "10px", height: "10px", borderRadius: "2px", background: CHART_THEME.series[i % CHART_THEME.series.length] }}></span>
@@ -2233,9 +2253,9 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                           </td>
                           <td className="tnum" style={{ textAlign: "right" }}><strong>{fmtCurrency(it.cost, currency)}</strong><small className="alloc-prev">{prev.daily > 0 ? `${tr("이전", "Prior")} ${fmtCurrency(prev.daily, currency)}` : ""}</small></td>
                           <td className="tnum" style={{ textAlign: "right" }}>
-                            {next?.results != null ? formatNumberK(next.results, 0) : tr("추정 불가", "Unavailable")}
-                            <small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {prev.resDaily != null ? formatNumberK(prev.resDaily, 0) : tr("추정 불가", "Unavailable")}</small>
-                            <small className="alloc-prev">{tr("관측", "Observed")} {prev.observedResults != null ? formatNumberK(prev.observedResults, 0) : "—"}</small>
+                            {next?.results != null ? fmtActionResult(next.results) : tr("추정 불가", "Unavailable")}
+                            <small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {prev.resDaily != null ? fmtActionResult(prev.resDaily) : tr("추정 불가", "Unavailable")}</small>
+                            <small className="alloc-prev">{tr("관측", "Observed")} {prev.observedResults != null ? fmtActionResult(prev.observedResults) : "—"}</small>
                           </td>
                           <td className="tnum" style={{ textAlign: "right" }}>
                             {next?.cpr != null ? fmtCostMetric(next.cpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}
@@ -2243,7 +2263,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                             <small className="alloc-prev">{tr("관측", "Observed")} {prev.observedCpr != null ? fmtCostMetric(prev.observedCpr, effectiveMetric, currency) : "—"}</small>
                           </td>
                           <td className="tnum" style={{ textAlign: "right" }}>
-                            {isZero || mCpr == null ? <span style={{ color: "var(--text-muted)" }}>—</span> : !isFinite(mCpr) ? <span style={{ color: "var(--text-muted)" }} title={tr("한계효용 ≤ 0 — 더 투입해도 효율↑ 없음", "marginal utility ≤ 0 — no gain from more spend")}>∞</span> : fmtCostMetric(mCpr, effectiveMetric, currency)}
+                            {isZero || mCpr == null ? <span style={{ color: "var(--text-muted)" }}>—</span> : !isFinite(mCpr) ? <span style={{ color: "var(--text-muted)" }} title={tr("한계효용 ≤ 0 — 더 투입해도 효율↑ 없음", "marginal utility ≤ 0 — no gain from more spend")}>{roas ? "—" : "∞"}</span> : fmtCostMetric(mCpr, effectiveMetric, currency)}
                           </td>
                           <td className="tnum" style={{ textAlign: "right" }}><strong>{(it.weight * 100).toFixed(1)}%</strong><small className="alloc-prev">{prevShare > 0 ? `${tr("이전", "Prior")} ${prevShare.toFixed(1)}%` : ""}</small></td>
                         </tr>
@@ -2252,7 +2272,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                     <tr style={{ background: "var(--bg-2)", fontWeight: "600", borderTop: "2px solid var(--border)" }}>
                       <td style={{ textAlign: "right", paddingRight: "16px" }}>{tr("합계", "Total")}</td>
                       <td className="tnum" style={{ textAlign: "right" }}>{fmtCurrency(totalCost, currency)}<small className="alloc-prev">{prevTotalDaily > 0 ? `${tr("이전", "Prior")} ${fmtCurrency(prevTotalDaily, currency)}` : ""}</small></td>
-                      <td className="tnum" style={{ textAlign: "right" }}>{totalResults != null ? formatNumberK(totalResults, 0) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.results != null ? formatNumberK(predictionComparison.current.results, 0) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {formatNumberK(summary?.prev.results, 0)}</small></td>
+                      <td className="tnum" style={{ textAlign: "right" }}>{totalResults != null ? fmtActionResult(totalResults) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.results != null ? fmtActionResult(predictionComparison.current.results) : tr("추정 불가", "Unavailable")}</small><small className="alloc-prev">{tr("관측", "Observed")} {fmtActionResult(summary?.prev.results)}</small></td>
                       <td className="tnum" style={{ textAlign: "right" }}>{avgCpr != null ? fmtCostMetric(avgCpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}<small className="alloc-prev">{tr("현재안(모형)", "Current (modeled)")} {predictionComparison.current.cpr != null ? fmtCostMetric(predictionComparison.current.cpr, effectiveMetric, currency) : tr("추정 불가", "Unavailable")}</small></td>
                       <td></td>
                       <td className="tnum" style={{ textAlign: "right" }}>100.0%</td>
@@ -2277,8 +2297,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
 
       </div>
       <div hidden={activeAllocationView !== "share"}>
-      {!canStorePlan && noPlanNote}
-      {canStorePlan && <>
+      {!hasFundedPlan && noPlanNote}
+      {hasFundedPlan && <>
           <AllocationDistribution hidden={hiddenBlocks.includes("s-bar")} locale={locale} scopeLabel={lowerScopeLabel} controls={<AllocationChartCountries countries={lowerCountryGroups.map(([country]) => country)} selected={lowerChartCountries} onChange={setLowerChartCountries} locale={locale} />} rows={(() => {
             const channelsByEntity = new Map();
             for (const row of rows) {
@@ -2344,7 +2364,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                     <tr>
                       <th>{tr("시나리오", "Scenario")}</th>
                       <th style={{ textAlign: "right" }}>{tr("선택 국가 배분액(일)", "Selected spend (daily)")}</th>
-                      <th style={{ textAlign: "right" }}>{tr(`예상 ${unitLabel}수`, `Projected ${unitLabel}s`)}</th>
+                      <th style={{ textAlign: "right" }}>{projected}</th>
                       <th style={{ textAlign: "right" }}>{tr(`예상 평균 ${metricLabel}`, `Projected avg. ${metricLabel}`)}</th>
                       <th style={{ textAlign: "right" }}>Δ{unitLabel} {tr("vs 기준안", "vs base plan")}</th>
                       <th style={{ textAlign: "right" }}>ΔCost</th>
@@ -2363,9 +2383,9 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
                           <tr key={s.m} style={{ background: isBase ? "rgba(173,198,255,0.10)" : "transparent" }}>
                             <td className="tnum">{s.m}× {isBase && <span style={{ color: "var(--primary, #adc6ff)", fontSize: "var(--fs-xs)" }}>{tr("기준안", "base plan")}</span>}</td>
                             <td className="tnum" style={{ textAlign: "right" }}>{fmtCurrency(s.totCost, currency)}</td>
-                            <td className="tnum" style={{ textAlign: "right" }}><strong>{formatNumberK(s.totResults, 0)}</strong> {unitLabel}{locale === "en" ? "s" : ""}</td>
+                            <td className="tnum" style={{ textAlign: "right" }}><strong>{formatProjectedResult(s.totResults, effectiveMetric, currency, resultsLabel)}</strong></td>
                             <td className="tnum" style={{ textAlign: "right" }}>{fmtCostMetric(s.avgCpr, effectiveMetric, currency)}</td>
-                            <td className="tnum" style={{ textAlign: "right" }}>{isBase ? "—" : (dResults >= 0 ? "+" : "") + formatNumberK(dResults, 0)}</td>
+                            <td className="tnum" style={{ textAlign: "right" }}>{isBase ? "—" : (dResults >= 0 ? "+" : "") + fmtActionResult(dResults)}</td>
                             <td className="tnum" style={{ textAlign: "right" }}>{isBase ? "—" : (dCost >= 0 ? "+" : "") + fmtCurrency(dCost, currency)}</td>
                             <td className="tnum" style={{ textAlign: "right" }}>{isBase || marginal == null ? "—" : roas ? marginal.toFixed(2) + "×" : fmtCurrency(1 / marginal, currency, { metric: true })}</td>
                           </tr>
@@ -2479,7 +2499,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             {(() => {
               const c = responseCurve.curve;
               const m = c.markers;
-              const resAt = (pt) => (pt ? `${formatNumberK(pt.y, 0)} ${unitLabel}${locale === "en" ? "s" : ""}` : "—");
+              const resAt = (pt) => (pt ? formatProjectedResult(pt.y, effectiveMetric, currency, resultsLabel) : "—");
               return (
                 <div style={{ fontSize: "var(--fs-xs)", marginTop: "10px", lineHeight: 1.6, color: "var(--text-1)" }}>
                   <div>
@@ -2545,18 +2565,25 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
         <div><h2 className="section-title">{tr("계산 기준", "Calculation details")}</h2><p>{tr("배분 방식의 수식과 적용 조건을 확인하세요.", "Review the allocation formulas and conditions.")}</p></div>
         <button type="button" className="btn secondary" ref={methodTrigger} onClick={() => setMethodOpen(true)}>{tr("계산 방법 보기", "View calculation method")}</button>
       </section>
-      <button type="button" className="btn secondary" onClick={() => setStep(2)}>{tr("곡선 검증·보정", "Verify / adjust curves")}</button>
+      <button type="button" className="btn secondary" onClick={() => goToStep(2)}>{tr("곡선 검증·보정", "Verify / adjust curves")}</button>
     </>,
   }} />;
 
   // 결과 보고서 틀(product-ssot §1.1c): 실행안이 나오면 예산·지표·조건·데이터를 맥락 한 줄로
   // 접고 결론을 첫 화면에 둔다. 실행안이 없으면 고칠 입력과 사유가 그대로 펼쳐져 있어야 한다.
-  const reportFoldLive = Boolean(verdict && canStorePlan);
+  const reportFoldLive = Boolean(verdict && hasFundedPlan);
   const reportFolded = conditionsOpen ? conditionsFolded : reportFoldLive && !inlineEditing;
-  const openConditions = () => {
+  const openConditions = (event) => {
+    conditionsTrigger.current = event.currentTarget;
     setConditionsFolded(reportFoldLive);
     setConditionsOpen(true);
   };
+  function adjustPlan(event) {
+    if (reportFolded) return openConditions(event);
+    const slider = document.querySelector('#s-controls input[type="range"], #s-controls #prism-total-budget-exact') || conditionsTrigger.current;
+    slider?.focus({ preventScroll: true });
+    slider?.scrollIntoView({ block: "center" });
+  }
   const step3Toc = [
     { id: "s-controls", title: tr("계획 설정", "Plan settings") },
     { id: "s-result", title: tr("배분 분석", "Allocation analysis") },
@@ -2566,7 +2593,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   const dataCurveButton = <button type="button" className="btn secondary" onClick={() => { setConditionsOpen(false); setPlannerSettingsOpen(true); }}>{tr("자료·곡선 설정", "Data and curve settings")}</button>;
   const step3StickyFilter = (
     <div className="allocation-context-controls">
-      <RecipeCommandInput vocabulary={recipeControl.vocabulary} context={{ toolId: "5-3", toolSpec: recipeControl.spec, mappedFields: mappedKeys, currentLevels: [] }} steps={recipeControl.steps} onStepsChange={recipeControl.setSteps} onApplyPreset={recipeControl.applyPreset} isStepVisible={step => !step.id.startsWith("allocation.")} presets={{ ...accountRecipes, save: (name, steps) => accountRecipes.save(name, allocationAccountSteps(recipe, steps)) }} rejected={recipeControl.fold.rejected} locale={locale} label={tr("보기·다운로드 설정", "View & download settings")} />
+      <RecipeCommandInput vocabulary={recipeControl.vocabulary} context={{ toolId: "5-3", toolSpec: recipeControl.spec, mappedFields: mappedKeys, currentLevels: [] }} steps={recipeControl.steps} onStepsChange={recipeControl.setSteps} onApplyPreset={steps => recipeControl.applyPreset(steps, fixedDaily)} isStepVisible={step => !step.id.startsWith("allocation.")} presets={{ ...accountRecipes, save: (name, steps) => accountRecipes.save(name, allocationAccountSteps(recipe, steps)) }} rejected={recipeControl.fold.rejected} locale={locale} label={tr("보기·다운로드 설정", "View & download settings")} />
       <div className="allocation-context-controls__scope">
         {observationDates.length > 0 && <ResultPeriodPicker label={tr("분석 기간", "Analysis period")} minDate={observationDates[0]} maxDate={lastPeriodEnd} range={activeRange} locale={locale} onApply={range => {
           setAnalysisRange(range); setGroupModels({}); setGroupVerification({}); setAppliedSig(null); setVerifiedSig(null);
@@ -2584,27 +2611,31 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
   const planningDriverControl = planningBasis === "budget" ? (
       <div className="prism-driver__control">
         <div className="prism-driver__label-row">
-          <label htmlFor="prism-total-budget">{tr(`총 ${budgetPeriod === "monthly" ? "월" : "일"}예산`, `Total ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget`)}</label>
-          <output className="prism-driver__readout" htmlFor="prism-total-budget">
+          <label htmlFor={hasAdjustableRange ? "prism-total-budget" : undefined}>{tr(`총 ${budgetPeriod === "monthly" ? "월" : "일"}예산`, `Total ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget`)}</label>
+          <output className="prism-driver__readout" htmlFor="prism-total-budget-exact">
             {/* 입력한 금액을 그대로 보인다. 가능 범위 밖이면 슬라이더만 끝에 멈추고 아래 안내가 이유를 말한다. */}
-            {fmtCurrency(budgetPeriod === "monthly" ? (dailyBudget > 0 ? dailyBudget : budgetSliderValue) * 30 : (dailyBudget > 0 ? dailyBudget : budgetSliderValue), currency)}
+            {budgetError ? "—" : fmtCurrency(budgetAmount, currency)}
           </output>
         </div>
-        <input
-          id="prism-total-budget"
-          className="prism-driver__range"
-          type="range"
-          min={budgetRange.min}
-          max={budgetRange.max}
-          step={budgetRange.step}
-          value={budgetSliderValue}
-          aria-valuetext={fmtCurrency(budgetPeriod === "monthly" ? budgetSliderValue * 30 : budgetSliderValue, currency)}
-          onChange={(event) => setDailyBudgetFromControl(event.target.value)}
-        />
-        <div className="prism-driver__scale" aria-hidden="true">
-          <span>{fmtCurrency(budgetPeriod === "monthly" ? budgetRange.min * 30 : budgetRange.min, currency)}</span>
-          <span>{tr("관측 지출 상한", "observed-spend ceiling")} {fmtCurrency(budgetPeriod === "monthly" ? budgetRange.max * 30 : budgetRange.max, currency)}</span>
-        </div>
+        {hasAdjustableRange ? <>
+          <input
+            id="prism-total-budget"
+            className="prism-driver__range"
+            type="range"
+            min={inputRange.min}
+            max={inputRange.max}
+            step={inputRange.step}
+            value={budgetSliderValue}
+            aria-valuetext={budgetError ? tr("금액을 선택하세요", "Choose an amount") : fmtCurrency(budgetSliderValue, currency)}
+            onChange={(event) => setBudget(formatBudgetInput(event.target.value, currency))}
+          />
+          <div className="prism-driver__scale" aria-hidden="true">
+            <span>{fmtCurrency(inputRange.min, currency)}</span>
+            <span>{tr("배분 상한", "allocation ceiling")} {fmtCurrency(inputRange.max, currency)}</span>
+          </div>
+        </> : hasBudgetRange && <p className="prism-driver__empty">
+          {tr("고정 배분액", "Fixed allocation")} {fmtCurrency(inputRange.min, currency)}
+        </p>}
         <div className="prism-driver__exact">
           <label htmlFor="prism-total-budget-exact">{tr("정확한 금액", "Exact amount")}</label>
           <input
@@ -2613,10 +2644,12 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             inputMode={currency === "USD" ? "decimal" : "numeric"}
             autoComplete="off"
             value={budget}
-            onChange={(event) => setBudget(sanitizeBudgetInput(event.target.value, currency))}
+            required
+            aria-invalid={budgetInvalid}
+            aria-describedby={[budgetInvalid && "prism-budget-error", !hasCompleteEvidence && "prism-budget-evidence"].filter(Boolean).join(" ") || undefined}
+            onChange={(event) => setBudget(event.target.value)}
             onBlur={() => {
-              const parsed = allocParseNum(budget);
-              if (parsed != null) setBudget(formatBudgetInput(parsed, currency));
+              if (!budgetError) setBudget(formatBudgetInput(budgetAmount, currency));
             }}
           />
           <span className="budget-period-toggle" role="group" aria-label={tr("예산 기간", "Budget period")}>
@@ -2624,32 +2657,32 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
             <button type="button" className={budgetPeriod === "monthly" ? "active" : ""} aria-pressed={budgetPeriod === "monthly"} onClick={() => changeBudgetPeriod("monthly")}>{tr("월", "Monthly")}</button>
           </span>
         </div>
-        {!planner.ok && planner.code === "UNIT_KEY_CONFLICT" ? (
-          <p className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
-            {tr(
+        {!hasCompleteEvidence && <p id="prism-budget-evidence" className="prism-driver__status prism-driver__status--unavailable" role="status">
+          {!planner.ok && planner.code === "UNIT_KEY_CONFLICT" ? tr(
               `같은 행이 배분 단위에서 서로 다른 이름으로 갈립니다(${planner.units.join(", ")}). 국가·채널 값이 비어 있는 행이 섞였는지 확인하거나 분배 단위를 바꾸세요. 섞어서 계산하지 않았습니다.`,
               `The same rows split into different allocation names (${planner.units.join(", ")}). Check for rows with empty country or channel values, or change the allocation unit. They were not merged.`,
-            )}
-          </p>
-        ) : !hasCompleteEvidence ? (
-          <p className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
-            {tr(
-              `전역 자동 배분에는 선택 채널 전체의 반응 곡선이 필요합니다. 현재 ${evidenceLimits.unavailableChannels.length}개 채널의 곡선 검증이 필요해 실행·저장 가능한 추천안을 만들지 않았습니다.`,
-              `Global auto-allocation needs a response curve for every selected channel. ${evidenceLimits.unavailableChannels.length} channel(s) still need curve verification, so PRISM has not created an executable or savable recommendation.`,
-            )}
+          ) : tr(
+            "관측 자료가 부족해 배분 범위를 계산할 수 없습니다. 분석 기간을 늘리고 지출과 성과가 함께 기록된 날짜를 확인하세요.",
+            "Not enough observations to estimate an allocation range. Extend the analysis period and check dates with both spend and outcomes."
+          )}
+        </p>}
+        {budgetError || (hasCompleteEvidence && !inputRange.available) ? (
+          <p id="prism-budget-error" className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
+            {budgetError ? budgetErrorText(budgetError, currency, tr)
+              : tr("이 단위로 입력할 수 있는 예산이 없습니다. 배분 조건을 확인하세요.", "No amount fits these limits in this currency. Check allocation settings.")}
           </p>
         ) : hasBudgetOutsideEvidence ? (
-          <p className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
+          <p id="prism-budget-error" className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
             {tr(
-              `입력한 ${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)}은 나눌 수 있는 최대 금액 ${fmtCurrency(budgetPeriod === "monthly" ? budgetRange.max * 30 : budgetRange.max, currency)}(대상별 관측 지출 상한${allocPace === "paced" ? "·하루 증액 한도" : ""})을 넘습니다. 이 금액 전체에 대한 자동 실행안은 만들지 않았습니다. ${allocPace === "paced" ? "더 크게 늘리려면 '목표 배분'으로 최종 목표를 보고 여러 번에 나눠 늘리세요." : "상한 안으로 낮추거나 추가 데이터를 쌓은 뒤 다시 계산하세요."}`,
-              `The entered ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget of ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)} exceeds the largest splittable amount of ${fmtCurrency(budgetPeriod === "monthly" ? budgetRange.max * 30 : budgetRange.max, currency)} (per-target observed-spend ceilings${allocPace === "paced" ? " and the daily increase limit" : ""}). PRISM has not created an executable plan for the full amount. ${allocPace === "paced" ? "To grow further, view the end state with Target allocation and increase in several steps." : "Lower it within the ceiling or collect more data and recalculate."}`,
+              `입력한 ${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetAmount, currency)}은 나눌 수 있는 최대 금액 ${fmtCurrency(inputRange.max, currency)}(대상별 관측 지출 상한${allocPace === "paced" ? "·하루 증액 한도" : ""})을 넘습니다. 이 금액 전체에 대한 자동 실행안은 만들지 않았습니다. ${allocPace === "paced" ? "더 크게 늘리려면 '목표 배분'으로 최종 목표를 보고 여러 번에 나눠 늘리세요." : "상한 안으로 낮추거나 추가 데이터를 쌓은 뒤 다시 계산하세요."}`,
+              `The entered ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget of ${fmtCurrency(budgetAmount, currency)} exceeds the largest splittable amount of ${fmtCurrency(inputRange.max, currency)} (per-target observed-spend ceilings${allocPace === "paced" ? " and the daily increase limit" : ""}). PRISM has not created an executable plan for the full amount. ${allocPace === "paced" ? "To grow further, view the end state with Target allocation and increase in several steps." : "Lower it within the ceiling or collect more data and recalculate."}`,
             )}
           </p>
         ) : hasBudgetBelowEvidence ? (
-          <p className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
+          <p id="prism-budget-error" className="prism-driver__status prism-driver__status--unavailable" aria-live="polite">
             {tr(
-              `입력한 ${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)}은 나눌 수 있는 최소 금액 ${fmtCurrency(budgetPeriod === "monthly" ? budgetRange.min * 30 : budgetRange.min, currency)}보다 작습니다(대상별 현재 지출 고정${allocPace === "paced" ? "·하루 감액 한도" : ""}). 이 금액에 대한 자동 실행안은 만들지 않았습니다. ${allocPace === "paced" ? "더 크게 줄이려면 '목표 배분'으로 최종 목표를 보고 여러 번에 나눠 줄이세요." : "최소 금액 이상으로 입력하거나 고정 설정을 확인하세요."}`,
-              `The entered ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget of ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)} is below the smallest splittable amount of ${fmtCurrency(budgetPeriod === "monthly" ? budgetRange.min * 30 : budgetRange.min, currency)} (held targets${allocPace === "paced" ? " and the daily decrease limit" : ""}). PRISM has not created an executable plan for this amount. ${allocPace === "paced" ? "To cut further, view the end state with Target allocation and decrease in several steps." : "Enter at least the minimum or review the holds."}`,
+              `입력한 ${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetAmount, currency)}은 나눌 수 있는 최소 금액 ${fmtCurrency(inputRange.min, currency)}보다 작습니다(대상별 현재 지출 고정${allocPace === "paced" ? "·하루 감액 한도" : ""}). 이 금액에 대한 자동 실행안은 만들지 않았습니다. ${allocPace === "paced" ? "더 크게 줄이려면 '목표 배분'으로 최종 목표를 보고 여러 번에 나눠 줄이세요." : "최소 금액 이상으로 입력하거나 고정 설정을 확인하세요."}`,
+              `The entered ${budgetPeriod === "monthly" ? "monthly" : "daily"} budget of ${fmtCurrency(budgetAmount, currency)} is below the smallest splittable amount of ${fmtCurrency(inputRange.min, currency)} (held targets${allocPace === "paced" ? " and the daily decrease limit" : ""}). PRISM has not created an executable plan for this amount. ${allocPace === "paced" ? "To cut further, view the end state with Target allocation and decrease in several steps." : "Enter at least the minimum or review the holds."}`,
             )}
           </p>
         ) : hasPartiallyAllocatedPlan ? (
@@ -2767,11 +2800,14 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
     holdText || null,
   ].filter(Boolean).join(" · ");
   // 맥락 한 줄: 무엇으로(데이터) · 얼마를(예산·목표) · 무엇 기준으로(지표) 계산했는가 — 읽는 순서대로.
+  const unverifiedCount = verifiedSig === filterSig()
+    ? verifyGroups.filter(group => groupVerification[group] !== "verified").length
+    : 0;
   const budgetText = planningBasis === "target"
     ? tr(`목표 ${metricLabel} ${fmtGoalMetric(plannedTargetValue, effectiveMetric, currency)}`, `Target ${metricLabel} ${fmtGoalMetric(plannedTargetValue, effectiveMetric, currency)}`)
     : tr(
-      `${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)}`,
-      `${budgetPeriod === "monthly" ? "Monthly" : "Daily"} budget ${fmtCurrency(budgetPeriod === "monthly" ? dailyBudget * 30 : dailyBudget, currency)}`,
+      `${budgetPeriod === "monthly" ? "월" : "일"}예산 ${fmtCurrency(budgetAmount, currency)}`,
+      `${budgetPeriod === "monthly" ? "Monthly" : "Daily"} budget ${fmtCurrency(budgetAmount, currency)}`,
     );
   const reportContextParts = [
     { text: [isDemoInput ? tr("예시 데이터", "Example data") : csvData?.fileName, csvData?.raw?.length ? tr(`${csvData.raw.length.toLocaleString("ko-KR")}행`, `${csvData.raw.length.toLocaleString("en-US")} rows`) : ""].filter(Boolean).join(" · ") },
@@ -2800,6 +2836,10 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       >
       <AllocationPreviewNotice csvData={csvData} locale={locale} recentDays={recentDays} allocPace={allocPace} holdLowConfidence={holdLowConfidence} range={activeRange} excluded={observations.excluded.length} currency={currency} />
       {!reportFolded && allocationDataSection}
+      {unverifiedCount > 0 && <p className="allocation-review-note muted" role="status">
+        {tr(`모형을 확인하지 않은 그룹 ${unverifiedCount}개가 포함됩니다. 적용 전에 해당 그룹의 곡선을 검토하세요.`,
+          `Review the unconfirmed model${unverifiedCount === 1 ? "" : "s"} for ${unverifiedCount} group${unverifiedCount === 1 ? "" : "s"} before acting.`)}
+      </p>}
       {/* 실행안이 있으면 결론이 첫 화면에 오도록 조건 전체를 한 줄로 접는다(product-ssot §1.1c).
           실행안이 없으면 지표·예산과 "왜 안 되는지"를 그대로 펼쳐 바로 고치게 한다. */}
       {reportFolded ? (
@@ -2828,18 +2868,17 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
           {planningDriverControl}
         </section>
       )}
-      <ModalDialog open={conditionsOpen} onClose={() => setConditionsOpen(false)} returnFocusRef={conditionsTrigger} ariaLabel={tr("배분 조건", "Allocation settings")} overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel alloc-condition-dialog">
-        <header className="tool-reference-panel__head"><h2>{tr("배분 조건", "Allocation settings")}</h2><button type="button" className="btn ghost" onClick={() => setConditionsOpen(false)}>{tr("닫기", "Close")}</button></header>
-        {reportFolded && <p className="report-context-dialog__hint">{tr("바꾸면 결과에 바로 반영됩니다.", "Changes apply to the results right away.")}</p>}
-        {/* 창이 결론을 가리므로 지금 결론을 창 안에서 같이 보여 준다 — 예산을 움직이며 결과를 바로 읽는다. */}
-        {reportFolded && <p className="alloc-condition-dialog__preview" aria-live="polite">
-          <span>{tr("지금 결론", "Current conclusion")}</span>
-          {verdict && canStorePlan ? verdict.text : tr("이 조건으로는 실행안이 없습니다. 아래 안내를 확인하세요.", "There is no plan for these settings. See the note below.")}
-        </p>}
+      <ModalDialog open={conditionsOpen} onClose={() => setConditionsOpen(false)} returnFocusRef={conditionsTrigger} hasVisibleTitle scrollFocusedControl overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel alloc-condition-dialog">
+        <header className="tool-reference-panel__head"><ModalTitle>{tr("배분 조건", "Allocation settings")}</ModalTitle><button type="button" className="btn ghost" onClick={() => setConditionsOpen(false)}>{tr("닫기", "Close")}</button></header>
         <div className="alloc-condition-dialog__body">
           {reportFolded && <section className="alloc-condition-dialog__driver" aria-label={tr("예산과 성과 기준", "Budget and metric")}>
             {planningObjectiveControl}
             {planningDriverControl}
+            {/* Keep the slider stationary as the live conclusion wraps to more lines. */}
+            <p className="alloc-condition-dialog__preview" aria-live="polite">
+              <span>{tr("지금 결론", "Current conclusion")}</span>
+              {verdict && hasFundedPlan ? verdict.text : tr("이 조건으로는 실행안이 없습니다.", "No plan is available for these settings.")}
+            </p>
           </section>}
           <p className="allocation-observation-note">
             {cadence === "weekly" ? tr("주간 합계를 7일로 나눈 일평균으로 계산합니다. 주별 관측은 1개씩 유지합니다.", "Weekly totals are divided by seven for daily-average planning. Each week remains one observation.") : tr("일별 비용·성과를 기준으로 계산합니다.", "Planning uses daily spend and outcomes.")}
@@ -2955,13 +2994,29 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       }} />}
       {/* 결론부터 분석·점검을 거친 뒤 저장·다음 기간 검토로 이어진다. */}
       <div id="s-result">
-      {verdict && canStorePlan ? (
+      {verdict && hasFundedPlan ? (
         <ResultActionCard
+          coreFigure={canStorePlan&&<PlotRows locale={locale} compare format={fmtActionMoney}
+            title={tr("채널별 일예산 · 현재 → 제안","Daily allocation · current → proposed")}
+            rows={allocation.items.map(item=>({id:item.channel,label:item.channel,before:item.current,value:item.cost}))
+              .sort((a,b)=>Math.abs(b.value-b.before)-Math.abs(a.value-a.before))}
+            open={row=>{
+              setResultView("allocation");
+              setAllocationView("table");
+              setRollupLevel("detail");
+              requestAnimationFrame(()=>{
+                const target=Array.from(document.querySelectorAll("#s-table [data-budget-row]")).find(el=>el.dataset.budgetRow===String(row.id))||document.getElementById("alloc-details-title");
+                target?.focus({preventScroll:true});
+                target?.scrollIntoView({block:"center",inline:"nearest"});
+              });
+            }}/>}
           analysisContent={<section className="alloc-details" aria-labelledby="alloc-details-title">
-            <h2 className="section-title" id="alloc-details-title">{tr("자세히 보기", "Details")}</h2>
+            <h2 className="section-title" id="alloc-details-title" tabIndex={-1}>{tr("자세히 보기", "Details")}</h2>
             {resultWorkspace}
           </section>}
-          toolId="5-3"
+          toolId={canStorePlan ? "5-3" : null}
+          resultState={canStorePlan ? "ready" : "insufficient"}
+          decisionReview={canStorePlan}
           exportOptions={recipe.export}
           scopeEvidence={{ periods: [{ id: "after", start: activeRange.start, end: activeRange.end }], filters: { countries: [...(selectedCountries || [])], channels: [...(selectedChannelsFilter || [])], platform: platformFilter }, currency }}
           locale={locale}
@@ -2969,8 +3024,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
           title={tr("결론", "Conclusion")}
           headline={verdict.text}
           headlineContent={<AllocationHeadline lines={verdict.lines} />}
-          points={actionPoints}
-          pointsContent={<AllocationActionSummary
+          points={comparisonHeld ? [{ text: comparisonNote }] : actionPoints}
+          pointsContent={comparisonHeld ? <p role="status">{comparisonNote}</p> : <AllocationActionSummary
             unitField={unitField}
             moves={actionMoves}
             issues={actionIssues}
@@ -2986,7 +3041,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
               requestAnimationFrame(() => document.getElementById("alloc-details-title")?.scrollIntoView({ block: "start" }));
             }}
           />}
-          decisionPrefill={{
+          decisionPrefill={!canStorePlan ? null : {
             conclusion: verdict.text,
             action: verdict.tone === "good"
               ? tr(
@@ -3034,12 +3089,14 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
               detail: verdict.change != null && Math.abs(verdict.change) >= 0.0005 ? `${verdict.change > 0 ? "+" : "−"}${Math.abs(verdict.change * 100).toFixed(1)}%` : undefined,
             },
             {
-              label: tr(`모형 예상 하루 ${unitLabel} · 현재안 → 변경안`, `Modeled ${unitLabel}s per day · current → plan`),
+              label: tr(`모형 예상 하루 ${unitLabel} · 현재안 → 변경안`, `Modeled ${resultsLabel} per day · current → plan`),
               value: `${verdict.S.prev.results != null ? fmtActionResult(verdict.S.prev.results) : tr("추정 불가", "Unavailable")} → ${verdict.S.next.results != null ? fmtActionResult(verdict.S.next.results) : tr("추정 불가", "Unavailable")}`,
             },
             {
               label: tr(planBudgetPeriod === "monthly" ? "총 월예산" : "총 일예산", planBudgetPeriod === "monthly" ? "Total monthly budget" : "Total daily budget"),
-              value: `${fmtActionMoney((summary?.prev.cost ?? 0) * (planBudgetPeriod === "monthly" ? 30 : 1))} → ${fmtActionMoney(planBudgetPeriod === "monthly" ? plannedDailyBudget * 30 : plannedDailyBudget)}`,
+              value: periodCosts.map(value => value == null ? "—" : fmtActionMoney(value)).join(" → "),
+              reportValue: reportCosts.join(" → "),
+              reportTarget: reportCosts[1],
             },
           ]}
           workbookExport={() => {
@@ -3092,8 +3149,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       ) : resultWorkspace}
       </div>
 
-      <ModalDialog open={plannerSettingsOpen} onClose={() => setPlannerSettingsOpen(false)} ariaLabel={tr("자료·곡선 설정", "Data and curve settings")} overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel">
-        <header className="tool-reference-panel__head"><h2>{tr("자료·곡선 설정", "Data and curve settings")}</h2><button type="button" className="btn ghost" onClick={() => setPlannerSettingsOpen(false)}>{tr("닫기", "Close")}</button></header>
+      <ModalDialog open={plannerSettingsOpen} onClose={() => setPlannerSettingsOpen(false)} hasVisibleTitle scrollFocusedControl overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel">
+        <header className="tool-reference-panel__head"><ModalTitle>{tr("자료·곡선 설정", "Data and curve settings")}</ModalTitle><button type="button" className="btn ghost" onClick={() => setPlannerSettingsOpen(false)}>{tr("닫기", "Close")}</button></header>
         <div style={{ display: "grid", gap: "1rem", padding: "1rem" }}>
           <label>{tr("자료 단위", "Observation period")}<select value={observationCadence} onChange={event => setObservationCadence(event.target.value)} aria-label={tr("자료 단위", "Observation period")}><option value="auto">{tr("열 이름에서 자동 확인", "Auto from date column")}</option><option value="daily">{tr("일별", "Daily")}</option><option value="weekly">{tr("주간 합계", "Weekly totals")}</option></select></label>
           <label>{tr("분배 단위", "Grouping")}<select value={groupByPlatform ? "os" : "channel"} onChange={event => setGroupByPlatform(event.target.value === "os")} aria-label={tr("분배 단위", "Grouping")}><option value="os">{tr("OS별로 분리", "Separate operating systems")}</option><option value="channel">{tr("OS를 합산", "Combine operating systems")}</option></select></label>
@@ -3110,8 +3167,8 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
           {[...modelsMap].filter(([, wrapper]) => wrapper?.regime?.start).map(([name, wrapper]) => <p key={name}>{name}: {wrapper.regime.start} {tr(`이후 관측 ${wrapper.kept.length}개 사용`, `${wrapper.kept.length} observations since this date`)}</p>)}
         </div>
       </ModalDialog>
-      <ModalDialog open={methodOpen} onClose={() => setMethodOpen(false)} returnFocusRef={methodTrigger} ariaLabel={tr("계산 기준", "Calculation details")} overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel">
-        <header className="tool-reference-panel__head"><h2>{tr("계산 기준", "Calculation details")}</h2><button type="button" className="btn ghost" onClick={() => setMethodOpen(false)}>{tr("닫기", "Close")}</button></header>
+      <ModalDialog open={methodOpen} onClose={() => setMethodOpen(false)} returnFocusRef={methodTrigger} hasVisibleTitle scrollFocusedControl overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel">
+        <header className="tool-reference-panel__head"><ModalTitle>{tr("계산 기준", "Calculation details")}</ModalTitle><button type="button" className="btn ghost" onClick={() => setMethodOpen(false)}>{tr("닫기", "Close")}</button></header>
         <p>{tr(
           "배분은 대상(채널·국가·캠페인)마다 지출→CPR 곡선을 맞춘 뒤, 추가 1원이 만드는 결과(한계효율)가 큰 대상부터 작은 단위로 채웁니다. 계산 순서:",
           "Each target (channel, country or campaign) gets a spend→CPR curve, then budget is filled in small steps into the target whose next unit of spend produces the most results (marginal efficiency). Steps:",

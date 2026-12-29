@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { abHeadline } from "./abHeadline";
 
 describe("abHeadline — one-sentence A/B conclusion", () => {
+  it.each(["en", "ko"])("distinguishes absolute change from undefined relative lift (%s)", locale => {
+    const label = abHeadline({locale,controlRate:0,testRate:1,testArmCount:2,significant:true,liftRel:NaN});
+    expect(label).toContain(locale==="en" ? "+1.00 pp" : "+1.00%p");
+    expect(label).toMatch(/2 test variants combined|2개 합산/);
+    expect(label).not.toMatch(/NaN|Infinity|below|낮고/);
+    expect(abHeadline({locale,controlRate:0,testRate:0})).toMatch(/undefined|계산할 수 없어요/);
+    expect(abHeadline({locale,controlRate:0,testRate:40})).toMatch(/Inconclusive|판단을 보류/);
+  });
   it("states both rates, the relative gap and whether it is beyond chance", () => {
     expect(abHeadline({ significant: true, liftRel: 0.2518, controlRate: 4.4, testRate: 5.5 }))
       .toBe("Test 전환율(5.50%)이 Control(4.40%)보다 25.2% 높고, 우연으로 보기 어려운 차이입니다.");

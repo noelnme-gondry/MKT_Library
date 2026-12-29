@@ -13,9 +13,9 @@ import DecisionStorageConsentNotice from "@/components/DecisionStorageConsentNot
 const COPY = {
   ko: {
     title: "이 기기에 저장된 것",
-    intro: "업로드한 파일과 분석 기록은 이 브라우저에 저장되며, 서버로 전송하지 않습니다.",
+    intro: "이 브라우저에 보관을 마친 파일과 기록을 확인할 수 있어요. 원본 파일은 서버로 보내지 않습니다.",
     enabled: "이 기기에 저장하기",
-    enabledHint: "올린 파일과 결정 기록을 마지막 사용 후 90일까지 이 기기에 보관합니다. 끄면 저장된 파일과 기록을 즉시 지웁니다.",
+    enabledHint: "설정이 켜져 있어도 목록에 없는 파일은 다음 접속 때 다시 올려야 합니다. 저장본은 마지막 사용 후 90일까지 보관하며 끄면 삭제됩니다.",
     disabledHint: "저장이 꺼져 있습니다. 현재 세션의 분석은 계속 쓸 수 있지만, 새로고침 뒤에는 남지 않습니다.",
     empty: "저장된 업로드 파일이 없습니다.",
     remove: "지우기",
@@ -36,9 +36,9 @@ const COPY = {
   },
   en: {
     title: "Stored on this device",
-    intro: "Uploaded files and analysis records stay in this browser and are not sent to a server.",
+    intro: "Review files and records saved in this browser. Source files are not sent to a server.",
     enabled: "Store on this device",
-    enabledHint: "Keep uploaded files and decision records on this device until 90 days after their last use. Turning it off removes stored files and records immediately.",
+    enabledHint: "Even with storage on, files missing from the list need to be uploaded again next time. Saved copies stay for up to 90 days after last use. Turning storage off removes them.",
     disabledHint: "Storage is off. You can keep working in this session, but it will not remain after a refresh.",
     empty: "There are no saved upload files.",
     remove: "Remove",
@@ -121,7 +121,7 @@ export default function WorkspaceStoragePage({ locale = "ko" }) {
     <header className="workspace-storage-page__header">
       <h1>{T.title}</h1>
       <p>{T.intro}</p>
-      <p>{locale === "en" ? "New saves require active Pro; existing records remain readable and exportable after it expires." : "새 파일과 기록 저장에는 유효한 Pro가 필요하며, 만료 후에도 기존 기록은 읽고 내보낼 수 있습니다."}</p>
+      <p>{locale === "en" ? "Save with Pro or an eligible first free save. Existing records remain readable and exportable after Pro expires." : "Pro 또는 첫 무료 저장 대상일 때 보관할 수 있습니다. Pro 만료 후에도 기존 기록은 읽고 내보낼 수 있습니다."}</p>
       <p>{locale === "en" ? "Turning storage on does not use your free save or start a purchase." : "저장을 켜도 첫 무료 저장이 쓰이거나 결제가 시작되지는 않습니다."}</p>
     </header>
     {expiredCount > 0 && <p className="workspace-storage-page__notice" role="status">{T.expired(expiredCount)}</p>}

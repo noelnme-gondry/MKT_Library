@@ -181,7 +181,13 @@ export function buildDashboardVerdict({
   if (newCreativeSignal) {
     points.push({ text: tr(`신규 소재 ${newCreativeSignal.count}개가 최근 기간에 추가되어 ${convLabel} ${newCreativeSignal.result.toLocaleString()}건을 만들었습니다. 소재 분석에서 피로도·교체 우선순위를 확인하세요.`, `${newCreativeSignal.count} new creatives appeared in the recent period and produced ${newCreativeSignal.result.toLocaleString()} ${convLabel}. Check Creative Analysis for fatigue and replacement priority.`) });
   }
-  if (creativeSummary?.available) {
+  if (creativeSummary?.available && creativeSummary.alertCount < creativeSummary.creativeCount) {
+    const {alertCount,creativeCount,alertNowCount} = creativeSummary;
+    points.push({cls:alertNowCount ? "bad" : "muted", text:tr(
+      "소재 교체 경고 판정 "+alertCount+"/"+creativeCount+" · "+(alertCount ? "경고 "+alertNowCount+"개. " : "")+"나머지는 일별 자료와 노출 수를 확인하세요.",
+      "Replacement alert coverage "+alertCount+"/"+creativeCount+" · "+(alertCount ? alertNowCount+" alerts. " : "")+"Check daily data and impressions for the rest."
+    )});
+  } else if (creativeSummary?.available) {
     points.push({ cls: creativeSummary.alertNowCount ? "bad" : creativeSummary.fatiguedCount ? "muted" : "good", text: tr(
       creativeSummary.alertNowCount ? `소재 피로도: 즉시 교체 경고 ${creativeSummary.alertNowCount}개, 피로 신호 ${creativeSummary.fatiguedCount}개입니다. 소재 분석에서 교체 일정을 확인하세요.` : creativeSummary.fatiguedCount ? `소재 피로도: 피로 신호 ${creativeSummary.fatiguedCount}개가 있습니다. 소재 분석에서 교체 우선순위를 확인하세요.` : `소재 피로도: 현재 즉시 교체 경고는 없습니다. 소재 분석에서 다음 테스트 후보를 확인하세요.`,
       creativeSummary.alertNowCount ? `Creative fatigue: ${creativeSummary.alertNowCount} immediate replacement alert(s), ${creativeSummary.fatiguedCount} fatigue signal(s). Check the swap schedule in Creative Analysis.` : creativeSummary.fatiguedCount ? `Creative fatigue: ${creativeSummary.fatiguedCount} fatigue signal(s). Check replacement priority in Creative Analysis.` : `Creative fatigue: no immediate replacement alerts. Check next-test candidates in Creative Analysis.`

@@ -1,0 +1,47 @@
+.atlasDesk.xp {max-width:1100px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.xp .toolbar{justify-content:flex-end}
+.xp .toolbar a{margin-right:auto}
+.xp .source{margin-top:10px}
+.xp h1{margin:8px 0 12px;text-wrap:balance}
+.xpLine,.xpCap,.xpBar span,.xpMeta,.xpGuide h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.xpLine{flex-wrap:wrap;justify-content:start;gap:4px 18px;color:var(--sage);font-size:14px}
+.xpGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5%;margin:32px 0 22px}
+.xpGrid section{min-width:0}
+.xpCap{padding:10px 0 13px;border-bottom:2px solid var(--ink);flex-wrap:wrap}
+.xpCap h2,.xpEvidence h2{font-size:22px;letter-spacing:-.03em;line-height:1.25}
+.xpGrid h3{font-size:17px}
+.xpCap.xpSub{margin-top:23px;border-width:1px}
+.atlasDesk .xpBar{display:block;width:100%;text-align:left;min-height:64px;padding:15px 11px 11px;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);line-height:1.35;scroll-margin:60px}
+.xpBar span{align-items:flex-start}
+.xpBar span>*:first-child{min-width:0;overflow-wrap:anywhere}
+.xpBar span>*:last-child{flex:none;max-width:62%;text-align:right;overflow-wrap:anywhere}
+.xpBar span b{font-size:16px;text-wrap:pretty}
+.xpBar small{font-weight:400}
+.xpBar i{display:block;background:#dae5df;height:9px;border-radius:3px;margin:7px 0}
+.xpBar i i{background:#73978b;margin:0}
+.atlasDesk .xpBar:hover,.atlasDesk .xpBar[aria-pressed=true]{background:var(--mint);color:var(--green)}
+.xpBar[aria-pressed=true] i i{background:var(--green)}
+.xpEvidence{background:#fff;padding:25px;box-shadow:inset 0 0 0 1px var(--line);border-radius:16px;align-self:start;scroll-margin:24px}
+.xpEvidence:focus-visible{outline:2px solid var(--green)}
+.xpMeta{color:var(--green);font-size:14px;font-weight:600;margin-bottom:7px}
+.xpNumbers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 9px;margin:22px 0}
+.xpNumbers dt{color:var(--sage);font-size:14px}
+.xpNumbers dd{font-weight:600;margin:2px 0;font-size:17px;letter-spacing:-.02em}
+.xpGuide{border-top:1px solid var(--line);padding-top:20px}
+.xpGuide h3{align-items:center;justify-content:flex-start;margin-bottom:6px}
+.xpGuide strong{font-size:14px;color:var(--green)}
+.xpEvidence p{font-size:15px;margin:8px 0;line-height:1.45}
+.xpGuide small{display:block;font-size:13px;color:var(--sage)}
+.xpGuide [role=alert]{color:var(--fall)}
+.xpGuide .primary{margin-top:18px;width:100%;justify-content:center}
+.xpConfirm{margin-top:16px}
+@media(max-width:800px){
+ .xpGrid{grid-template-columns:minmax(0,1fr);gap:24px;margin-top:16px}
+ .xpEvidence{padding:18px}
+ .xp .toolbar{margin-bottom:8px}
+ .xpCap h2,.xpEvidence h2{font-size:19px}
+ .xpNumbers dd{font-size:16px}
+ .xp .xpBar{padding:10px 8px}
+ .xpLine{font-size:13px}
+}
+@media(max-width:490px){.xpNumbers{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}

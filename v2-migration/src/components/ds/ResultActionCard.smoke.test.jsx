@@ -93,14 +93,16 @@ describe("ResultActionCard decision-first hierarchy", () => {
     expect(points.textContent).toContain("CPI +₩22.6");
   });
 
-  it.each(["ko", "en"])("puts the calculated action before the figure and opens its real editor (%s)", locale => {
+  it.each(["ko", "en"])("puts the core chart before the metrics and calculated action and opens its real editor (%s)", locale => {
     const { container } = render(<ResultActionCard toolId="5-3" locale={locale} headline="Result" analysisBasis={false}
       stats={[{ label: "Outcome", value: "12", emphasis: "primary" }]}
       decisionPrefill={{ action: "Review campaign A", reviewQuestion: "Check spend next week" }}
       points={[{ text: "Review campaign A" }, { text: "Observed evidence" }]}
       coreFigure={<figure data-testid="core-figure">Actual figure</figure>} />);
     const action = container.querySelector(".result-next-action");
-    expect(action.compareDocumentPosition(screen.getByTestId("core-figure")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const stats = container.querySelector(".result-action-card__stats");
+    expect(screen.getByTestId("core-figure").compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(stats.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector(".result-action-card__points").textContent).toBe("Observed evidence");
     fireEvent.click(within(action).getByRole("button"));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -160,7 +162,9 @@ describe("ResultActionCard decision-first hierarchy", () => {
     view.unmount();
     render(<ResultActionCard {...props} headline="Changed conclusion" />);
     expect(screen.getByRole("link", { name: /보고서 열기/ })).toBeTruthy();
-    expect(useAppStore.getState().reportDraft.blocks[0].headline).toBe("Changed conclusion");
+    const saved = useAppStore.getState().reportDraft.blocks;
+    expect(saved.map(item => item.headline)).toEqual(["Original conclusion", "Changed conclusion"]);
+    expect(saved[0].id).not.toBe(saved[1].id);
   });
 
   it("localizes the key-figure landmark for English", () => {
@@ -378,6 +382,9 @@ describe("ResultActionCard decision-first hierarchy", () => {
     expect(window.gtag.mock.calls.filter((call) => call[1] === "analysis_result_viewed")).toHaveLength(0);
 
     await waitFor(() => expect(observers.length).toBeGreaterThan(0));
+    const target = observers[0].target;
+    target.tabIndex=-1;
+    target.focus();
     observers[0].callback([{ target: observers[0].target, isIntersecting: true, intersectionRatio: 0.2 }]);
     expect(window.gtag.mock.calls.filter((call) => call[1] === "analysis_result_viewed")).toHaveLength(1);
 
