@@ -277,10 +277,14 @@ function Requirements({id,close}){
  const dialog=useRef(null),title=useId();
  useLayoutEffect(()=>{const node=dialog.current;node.showModal();return ()=>node.close()},[]);
  const tools=publishedToolIds();
+ function selectTool(event){
+  const next=tools.find(id=>id===event.currentTarget.value);
+  if(next)choose(next);
+ }
  return <dialog ref={dialog} className="rfDialog" aria-labelledby={title} onCancel={close}>
  <button type="button" onClick={close} aria-label={t("닫기","Close")}><X size={20}/></button>
  <h2 id={title}>{fixed?localizedTool(tool,locale).title:<>{t("분석 연결","Connect data")} <small>{tools.length}</small></>}</h2>
- {!fixed&&<select value={tool} aria-label={t("분석 선택","Choose analysis")} onChange={e=>choose(e.target.value)}>
+ {!fixed&&<select value={tool} aria-label={t("분석 선택","Choose analysis")} onChange={selectTool}>
  {tools.map(k=><option value={k} key={k}>{localizedTool(k,locale).title}</option>)}</select>}
  <Connector key={tool} id={tool} close={close} origin={origin} fixed={fixed} reuse={fixed?id.reuse:null}/>
  </dialog>

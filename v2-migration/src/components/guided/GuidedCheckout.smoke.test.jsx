@@ -42,7 +42,11 @@ it("preserves the selected review across a mocked checkout redirect without send
   expect(JSON.stringify([fetcher.mock.calls, requestPay.mock.calls])).not.toContain("agenda-private");
   app.unmount();
   render(page({}));
-  fireEvent.click(await screen.findByRole("button", { name: "진행하던 분석으로 돌아가기" }));
+  // The return button mounts before the checkout SDK finishes preparing and enables it.
+  await screen.findByRole("button", { name: "5,900원 결제하기" });
+  const resume = await screen.findByRole("button", { name: "진행하던 분석으로 돌아가기" });
+  expect(resume.disabled).toBe(false);
+  fireEvent.click(resume);
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({

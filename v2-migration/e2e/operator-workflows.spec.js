@@ -325,6 +325,7 @@ test("분석 결과에서 결정을 저장하고 주간 검토에서 다시 본�
   await expect(page.locator(".dashboard-briefing .result-action-card")).toBeVisible();
 
   await page.locator(".decision-review-launch").click();
+  await expect(page.getByRole("dialog", { name: "실행 계획과 검토일 편집" })).toBeVisible();
   await page.getByRole("button", { name: "이대로 만들기" }).click();
   await confirmReviewDialog(page);
   await page.locator(".decision-review__weekly-link").click();
@@ -450,6 +451,9 @@ test("입력 매핑이 바뀌면 이전 주간 보고서 블록을 stale로 표�
 
   await page.getByRole("link", { name: "✓ 보고서 열기" }).click();
   await expect(page).toHaveURL(/\/weekly-report$/);
+  const source = page.locator(".weekly-report-page__input");
+  await expect(source).toHaveText("사용자 입력 · 현재 입력 결과");
+  await expect(source).toHaveAttribute("data-caution", "false");
   await page.goBack();
   await expect(page).toHaveURL(/\/dashboard$/);
 
@@ -461,7 +465,9 @@ test("입력 매핑이 바뀌면 이전 주간 보고서 블록을 stale로 표�
 
   await page.goForward();
   await expect(page).toHaveURL(/\/weekly-report$/);
-  await expect(page.getByText("입력 데이터가 바뀐 뒤 만들어진 이전 결과입니다.")).toBeVisible();
+  await expect(source).toBeVisible();
+  await expect(source).toHaveText("사용자 입력 · 이전 입력 결과");
+  await expect(source).toHaveAttribute("data-caution", "true");
 });
 
 async function verifyDirectAnalysisGates(page, en = false) {

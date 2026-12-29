@@ -95,14 +95,20 @@ export const chartInspectPlugin = {
     if(!canvas?.isConnected||!canvas.ownerDocument.defaultView?.HTMLDialogElement?.prototype?.showModal||
        chart.options.onClick||canvas.closest('[aria-hidden="true"]')||canvas.getAttribute("aria-hidden")==="true")return;
     const english=location.pathname.startsWith("/en/")||document.documentElement.lang==="en";
-    const old=["tabindex","title","aria-description","aria-label","role"].map(k=>[k,canvas.getAttribute(k)]);
+    const old=[];
+    const apply=(name,value)=>{
+      const previous=canvas.getAttribute(name);
+      if(previous===value)return;
+      old.push([name,previous,value]);
+      canvas.setAttribute(name,value);
+    };
     const hint=english?"Select a point or press Enter to compare":"지점을 누르거나 Enter로 비교";
-    if(!canvas.hasAttribute("role"))canvas.setAttribute("role","button");
-    if(!canvas.hasAttribute("tabindex"))canvas.tabIndex=0;
+    if(!canvas.hasAttribute("role"))apply("role","button");
+    if(!canvas.hasAttribute("tabindex"))apply("tabindex","0");
     if(!canvas.hasAttribute("aria-label")&&!canvas.hasAttribute("aria-labelledby"))
-      canvas.setAttribute("aria-label",canvas.closest("section")?.querySelector("h2,h3")?.textContent||hint);
-    canvas.setAttribute("aria-description",hint);
-    if(!canvas.title)canvas.title=hint;
+      apply("aria-label",canvas.closest("section")?.querySelector("h2,h3")?.textContent||hint);
+    apply("aria-description",hint);
+    if(!canvas.title)apply("title",hint);
     const key=e=>{
       if(e.key==="Enter"||e.key===" "){e.preventDefault();inspect(chart);}
     };
@@ -136,7 +142,9 @@ export const chartInspectPlugin = {
     state.dialog?.close();
     delete state.canvas.dataset.plotReady;
     state.canvas.removeEventListener("keydown",state.key);
-    for(const [key,value] of state.old) {
+    // React may have already committed the next chart's label on this canvas.
+    for(const [key,value,applied] of state.old) {
+      if(state.canvas.getAttribute(key)!==applied)continue;
       if(value==null)state.canvas.removeAttribute(key);
       else state.canvas.setAttribute(key,value);
     }

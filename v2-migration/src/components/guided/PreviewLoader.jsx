@@ -1,6 +1,6 @@
 import { getAllPosts } from "@/lib/blog";
 import { allToolIndexEntries } from "@/lib/toolIndex";
-import Preview from "./Preview";
+import Preview from "./PreviewEntry";
 
 export default function PreviewLoader({ locale, children }) {
   const posts = getAllPosts(locale).map(({ slug, h1, tags, primaryTool }) => ({ slug, h1, tags, primaryTool }));

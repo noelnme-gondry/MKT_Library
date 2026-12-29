@@ -99,6 +99,7 @@ function formatReviewDate(value, locale) {
 const COPY = {
   ko: {
     summary: "다음 마케팅 프로젝트로 만들기",
+    editorTitle: "실행 계획과 검토일 편집",
     closeEditor: "편집 접기",
     suggestedAction: "추천 행동",
     emptyAction: "결과에서 실행할 행동을 정하세요",
@@ -190,6 +191,7 @@ const COPY = {
   },
   en: {
     summary: "Make it my next marketing project",
+    editorTitle: "Edit action plan and review date",
     closeEditor: "Close editor",
     suggestedAction: "Suggested action",
     emptyAction: "Choose the action to take from this result",
@@ -574,7 +576,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
         {records.length > 0 && <em>{records.length}</em>}
       </button>
       <ModalDialog open={isOpen} onClose={() => setIsOpen(false)} hasVisibleTitle initialFocusRef={actionInputRef} overlayClassName="tutorial-overlay" panelClassName="decision-editor-panel">
-      <header className="decision-editor-header"><ModalTitle>{t.summary}</ModalTitle><button type="button" className="btn" onClick={() => setIsOpen(false)}>{locale === "en" ? "Close" : "닫기"}</button></header>
+      <header className="decision-editor-header"><ModalTitle>{t.editorTitle}</ModalTitle><button type="button" className="btn" onClick={() => setIsOpen(false)}>{locale === "en" ? "Close" : "닫기"}</button></header>
       <div className="decision-review__body">
         <p className="decision-review__helper">{t.helper}</p>
         {!allowAutomaticComparison && <p className="decision-review__helper">{locale === "en" ? "This summary is saved for manual review. Bring the next results to My projects and record what changed; no automatic outcome match is promised." : "이 요약은 직접 검토할 결정으로 저장됩니다. 다음 결과를 내 프로젝트에서 확인하고 변화를 기록하세요. 자동 실제값 대조는 제공하지 않습니다."}</p>}
