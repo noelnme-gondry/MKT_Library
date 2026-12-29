@@ -104,6 +104,41 @@ describe("AbTestHoldout render smoke", () => {
     expect(screen.getByText(/계획 밖의 수시 확인에는 이 표를 적용하지 않습니다/)).toBeTruthy();
   });
 
+  it("does not restore old per-conversion prices into participant inputs", () => {
+    const old = {planCprA:"2500",planCprB:"1234"};
+    const savedState = useAppStore.getState();
+    useAppStore.setState({savedSetupAppliedTool:"5-4",savedSetupAppliedProject:savedState.activeProjectId,savedSetupAppliedInputs:old});
+    try {
+      const {container}=render(<AbTestHoldout />);
+      const a=screen.getByLabelText(/A · 실험 참여자/);
+      const b=screen.getByLabelText(/B · 실험 참여자/);
+      expect(a.value).toBe("");
+      expect(b.value).toBe("");
+      fireEvent.change(a,{target:{value:"1000"}});
+      expect(container.querySelector("#ab-plan-budget-result").textContent).toContain("62,470,000");
+      fireEvent.change(b,{target:{value:"-2000"}});
+      expect(b.getAttribute("aria-invalid")).toBe("true");
+      expect(container.querySelector("#ab-plan-budget-result .ab-stats-grid")).toBeNull();
+      fireEvent.change(b,{target:{value:"0"}});
+      expect(container.querySelector("#ab-plan-budget-result").textContent).toContain("31,235,000");
+    } finally {
+      useAppStore.setState({savedSetupAppliedTool:savedState.savedSetupAppliedTool,savedSetupAppliedProject:savedState.savedSetupAppliedProject,savedSetupAppliedInputs:savedState.savedSetupAppliedInputs});
+    }
+  });
+
+  it("rejects invalid arm counts and recovers with a zero control rate", () => {
+    const {container}=render(<AbTestHoldout />);
+    fireEvent.click(screen.getByText("수동 결과 판독"));
+    const input=screen.getByLabelText("A · 전환 수");
+    const results=container.querySelector("#ab-an-result");
+    fireEvent.change(input,{target:{value:"100.9"}});
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(results.querySelector(".ab-result-split")).toBeNull();
+    fireEvent.change(input,{target:{value:"0"}});
+    expect(results.textContent).toContain("기준 전환율 A가 0%");
+    expect(results.textContent).not.toContain("NaN");
+  });
+
   it("describes continuous readout with the same Student-t contract used by the engine", () => {
     const { container } = render(<AbTestHoldout />);
     fireEvent.click(screen.getByText("수동 결과 판독"));

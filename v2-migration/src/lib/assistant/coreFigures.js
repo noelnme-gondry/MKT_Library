@@ -61,19 +61,21 @@ export function vifFigure({ rows, thresholds, locale }) {
  * 순서는 심각한 쪽부터 — 현재 알림 → 판정 불가 → 피로 감지(알림 없음) → 판정 가능·비피로(띠 표시는 알림·피로·비피로·불가 순).
  * `isReviewable`은 화면마다 판정 가능 기준이 달라 호출부가 넘긴다(도구는 노출 하한까지 본다).
  */
-export function creativeStatusFigure({ fatigue, alerts, isReviewable, insufficientLabel, locale }) {
+export function creativeBuckets({ fatigue, alerts, isReviewable }) {
   const alerting = new Set((alerts || []).filter((item) => item.alert).map((item) => item.creative_id));
-  const counts = [0, 0, 0, 0];
+  const groups = [[], [], [], []];
   for (const item of fatigue || []) {
-    // 알림이 먼저다 — 결론 문장의 "현재 알림 N개"와 띠가 같은 수를 말해야 한다.
-    if (alerting.has(item.creative_id)) counts[0] += 1;
-    else if (!isReviewable(item)) counts[3] += 1;
-    else if (item.fatigued) counts[1] += 1;
-    else counts[2] += 1;
+    const group = alerting.has(item.creative_id) ? 0 : !isReviewable(item) ? 3 : item.fatigued ? 1 : 2;
+    groups[group].push(item);
   }
+  return groups;
+}
+export function creativeStatusFigure({ fatigue, alerts, isReviewable, insufficientLabel, locale }) {
+  const counts = creativeBuckets({fatigue,alerts,isReviewable}).map(group=>group.length);
+  const held = new Set((alerts || []).filter(item=>item.score===null).map(item=>item.creative_id));
   const labels = [
     tr(locale, "현재 알림", "Alerting now"),
-    tr(locale, "피로 감지·알림 없음", "Fatigue detected, no alert"),
+    (fatigue || []).some(row=>row.fatigued && held.has(row.creative_id)) ? tr(locale,"피로 신호만","Fatigue only") : tr(locale, "피로 감지·알림 없음", "Fatigue detected, no alert"),
     tr(locale, "판정 가능·비피로", "Analyzable, not fatigued"),
     insufficientLabel || tr(locale, "기간 부족", "History too short"),
   ];

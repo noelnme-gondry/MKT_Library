@@ -1,4 +1,5 @@
 import { analysisToolIds } from "@/lib/routeMap";
+import { parseUtcDate } from "@/lib/weekly-review/period";
 
 const FORBIDDEN_KEYS = new Set(["raw", "rows", "csvData", "csvGroups", "canonicalData", "mappedRows", "fileName", "url"]);
 
@@ -22,7 +23,7 @@ function containsForbidden(value, seen = new Set()) {
   return Object.entries(value).some(([key, child]) => FORBIDDEN_KEYS.has(key) || containsForbidden(child, seen));
 }
 
-export function reportBlockFromResultCard({ toolId, toolTitle, headline, points, stats, inputSignature, locale, dataGroup = "", scope = {} }) {
+export function reportBlockFromResultCard({ toolId, toolTitle, headline, points, stats, inputSignature, inputOrigin, locale, dataGroup = "", scope = {} }) {
   const title = plain(headline);
   if (!REPORT_SUPPORTED_TOOL_IDS.has(toolId) || !title || !inputSignature) return null;
   const block = {
@@ -36,27 +37,73 @@ export function reportBlockFromResultCard({ toolId, toolTitle, headline, points,
     points: (points || []).map(plainPoint).filter(Boolean).slice(0, 8),
     stats: (stats || []).map((item) => ({
       label: plain(item.label) || "",
-      displayValue: plain(item.value) || "",
+      displayValue: plain(item.reportValue) || plain(item.value) || "",
+      ...(toolId === "5-3" && plain(item.reportTarget) ? { targetValue: plain(item.reportTarget) } : {}),
       detail: plain(item.detail) || "",
     })).filter((item) => item.label && item.displayValue).slice(0, 8),
     scope,
     inputSignature,
+    inputOrigin: ["user", "demo"].includes(inputOrigin) ? inputOrigin : "unknown",
     locale: locale === "en" ? "en" : "ko",
   };
   return containsForbidden(block) ? null : block;
 }
 
+export const reportPeriodTitle = locale => locale === "en" ? "Reporting period" : "보고 기간";
+
+const textLimits = { title: 160, note: 2000 };
+const letters = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+
+// Count what the user can edit as a character, including joined emoji.
+// A pathological sequence of combining marks can exceed the Excel cell limit.
+export function reportTextStatus(field, value) {
+  const text = String(value ?? "");
+  const limit = textLimits[field];
+  if (text.length > 32767) return { limit, invalid: true, cellOverflow: true };
+  let used = 0;
+  for (const part of letters ? letters.segment(text) : text) if (part) used++;
+  return { limit, remaining: limit - used, invalid: used > limit };
+}
+
+export function assertReportText(draft) {
+  if (reportTextStatus("title", draft?.title).invalid ||
+    draft?.notes?.some(note => reportTextStatus("note", note.text).invalid)) {
+    throw new Error("REPORT_TEXT_LIMIT");
+  }
+}
+
+export function reportPeriodIssue(period) {
+  const { start, end } = period || {};
+  if (!start && !end) return null;
+  if (!start) return "missingStart";
+  if (!end) return "missingEnd";
+  const valid = value => typeof value === "string" && value.trim() === value && parseUtcDate(value);
+  if (!valid(start) || !valid(end)) return "invalidDate";
+  return start > end ? "reversed" : null;
+}
+
+function checkedPeriod(period) {
+  if (reportPeriodIssue(period)) throw new Error("REPORT_INVALID_PERIOD");
+  return period?.start ? { start: period.start, end: period.end } : undefined;
+}
+
+export function reportPeriodText(period, locale) {
+  const range = checkedPeriod(period);
+  return range ? `${range.start} ~ ${range.end}` : locale === "en" ? "Not set" : "미지정";
+}
+
 export function serializeReportDraft(draft) {
   if (containsForbidden(draft)) throw new Error("REPORT_FORBIDDEN_DATA");
+  assertReportText(draft);
   for (const block of draft?.blocks || []) {
     if ((block.charts || []).some(chart => typeof chart.image !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(chart.image) || chart.image.length > 6000000 || !(chart.width > 0 && chart.height > 0))) throw new Error("REPORT_INVALID_IMAGE");
     if ((block.tables || []).some(table => !Array.isArray(table.cells) || table.cells.length > 1000 || table.cells.some(row => !Array.isArray(row) || row.some(cell => typeof cell !== "string")))) throw new Error("REPORT_INVALID_TABLE");
   }
   return {
     schemaVersion: 1,
-    title: String(draft?.title || "").slice(0, 160),
-    period: draft?.period ? { start: String(draft.period.start || ""), end: String(draft.period.end || "") } : undefined,
+    title: String(draft?.title ?? ""),
+    period: checkedPeriod(draft?.period),
     blocks: (draft?.blocks || []).filter((block) => block?.schemaVersion === 1),
-    notes: (draft?.notes || []).map((note) => ({ id: String(note.id), text: String(note.text || "").slice(0, 2000) })),
+    notes: (draft?.notes || []).map((note) => ({ id: String(note.id), text: String(note.text ?? "") })),
   };
 }

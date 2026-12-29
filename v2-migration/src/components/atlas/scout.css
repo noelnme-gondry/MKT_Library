@@ -1,0 +1,202 @@
+/* Common surface for the local analysis workspace and its entry points. */
+.atlasApp,.atlasApp[data-route=tools]{
+ --ink:#152e40;--sage:#516779;--line:#d8e2e9;--old:#92a5b7;--green:#006b68;--mint:#dbf4ec;--fall:#b13f1d;
+ --primary:var(--green);--accent:var(--green);--paper:#f5f8fa;--blue:#204dd5;
+}
+.atlasApp .atlasNav{border-color:var(--line)}
+.atlasApp .atlasBrand svg path{fill:var(--blue)}
+.atlasApp .atlasNav nav a[aria-current],.atlasApp .atlasNav a:hover{color:var(--blue);border-color:var(--blue)}
+.atlasApp :is(.scWatch,.scTotal,.scArticle){display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(30px,5vw,92px)}
+.atlasApp .scArticle *{min-width:0;box-sizing:border-box;letter-spacing:-.02em}
+.atlasApp :is(.scDrop,.scDemoBar,.scDemoBar>div,.scPlayTitle,.scAxis,.scReply,.scBrowse,.scBrowse a,.scWindows,.scWatch small,.scWatch button,.scGuide,.scTry small,.scFinding b,.scTotal button){display:flex;align-items:center;gap:9px}
+.atlasApp .scDrop{flex-wrap:wrap;gap:12px 24px}
+.atlasApp .atlasDesk button.primary,.atlasApp .scTry>button{background:var(--blue);color:#fff;border-radius:10px}
+.atlasApp .atlasDesk button.primary:enabled:hover,.atlasApp .scTry>button:hover{background:#133bb7}
+.atlasApp .scDrop button.primary{font-size:18px;min-height:58px;padding:14px 26px;gap:12px}
+.atlasApp .scTry>small{margin:14px 0 6px;color:var(--sage);font-size:14px}
+.atlasApp .scGuide{color:var(--blue)}
+.atlasApp .flImport button:not(.primary):hover,.atlasApp .scBrowse a:hover{text-decoration:underline;text-underline-offset:4px}
+.atlasApp .scPlay{padding:22px 29px 12px;position:relative;isolation:isolate;background:white;border:1px solid var(--line);box-shadow:0 14px 40px -24px #122f5140;border-radius:21px;color:var(--ink);font:400 15px/1.45 var(--font-atlas);overflow-wrap:anywhere;word-break:keep-all}
+.atlasApp .scPlay button{border:0;box-shadow:none;margin:0;min-height:44px;cursor:pointer;color:inherit;text-align:center;background:transparent;padding:0;font:600 15px/1.35 var(--font-atlas)}
+.atlasApp :is(.scDemoBar,.scPlayTitle,.scAxis){justify-content:space-between}
+.atlasApp .scDemoBar>span{font-size:13px;font-weight:600;color:var(--green);display:flex;align-items:center;gap:7px}
+.atlasApp .scDemoBar>span:before{content:"";display:block;width:8px;height:8px;background:#0b9782;border-radius:50%}
+.atlasApp .scDemoBar>div{gap:0;padding:2px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
+.atlasApp .scDemoBar button{font-size:14px;border-radius:9px;padding:6px 15px;color:var(--sage)}
+.atlasApp .scDemoBar button[aria-pressed=true]{color:var(--blue);background:white;box-shadow:0 1px 4px #152e4029}
+.atlasApp .scPlayTitle{margin:20px 0 6px;color:var(--sage);font-size:14px;flex-wrap:wrap;gap:2px 8px}
+.atlasApp .scPlayTitle b{color:var(--ink);font-weight:600}
+.atlasApp .scPlay h2,.atlasApp .scTry h2{font:600 clamp(21px,2.03vw,29px)/1.23 var(--font-atlas);letter-spacing:-.04em;margin:0 0 18px;color:var(--ink);padding:0;border:none}
+.atlasApp .scPath{position:relative;color:var(--blue);font-variant-numeric:tabular-nums}
+.atlasApp .scAxis{font-size:13px;color:var(--sage);margin-bottom:4px}
+.atlasApp .scPath svg{width:100%;height:auto;display:block;margin:0;pointer-events:none}
+.atlasApp .scPoints{display:grid;grid-template-columns:29.1% 41.8% 29.1%;margin-top:-32.5%}
+.atlasApp .scPoints button{display:flex;flex-flow:column;align-items:center;gap:1px;border-radius:10px;padding-bottom:8px}
+.atlasApp .scPoints button::before{content:"";height:auto;width:100%;padding-bottom:111.68%}
+.atlasApp .scPoints button:nth-child(2):before{padding-bottom:77.75%}
+.atlasApp .scPoints button:is(:hover,[aria-pressed=true]){background:#204dd50b}
+.atlasApp .scPoints button b{font-size:25px;line-height:1.2;font-weight:600}
+.atlasApp .scPoints button span{font-size:14px;color:var(--ink)}
+.atlasApp .scPoints button small{font-size:13px;color:var(--sage);font-weight:400}
+.atlasApp .scReply{border-top:1px solid var(--line);padding:11px 0 2px;margin-top:7px;justify-content:center;font-size:14px;color:var(--sage);min-height:38px}
+.atlasApp .scReply span{display:flex;align-items:center;gap:5px}
+.atlasApp .scReply strong{color:var(--green);font-weight:600}
+.atlasApp button[data-open-case]{display:flex;align-items:center;justify-content:center;color:var(--blue);gap:9px;width:100%;font-size:16px}
+.atlasApp button[data-open-case]:hover{background:#f2f6ff;border-radius:9px}
+.atlasApp .scBrowse{border-top:1px solid var(--line);padding:20px 0;gap:20px;flex-wrap:wrap}
+.atlasApp .scBrowse a{font-size:15px;font-weight:600;min-height:44px;color:var(--ink);text-decoration:none}
+.atlasApp .scBrowse .networks{margin-right:auto}
+.atlasApp .scArticle{background:#edf3fa;border:0;border-radius:17px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);padding:16px;gap:24px;font:400 16px/1.4 var(--font-atlas);color:var(--ink);margin:18px 0;overflow-wrap:anywhere}
+.atlasApp .scArticle .scPlay{padding:12px 16px 6px;box-shadow:none;border-radius:13px}
+.atlasApp .scTry{padding-right:10px;word-break:keep-all}
+.atlasApp .scTry p{font:400 16px/1.5 var(--font-atlas);margin:0 0 16px;color:var(--sage)}
+.atlasApp .scTry>button{width:100%;padding:13px 10px;min-height:48px;font:600 15px/1.4 var(--font-atlas);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.atlasApp .scTry details{margin:0;font-size:14px}
+.atlasApp .scTry summary{cursor:pointer;color:var(--ink);font-weight:600;padding:12px 0}
+.atlasApp .scArticle:has(.scTry>details[open]){align-items:start}
+.atlasApp .scArticle .scPlay h2,.atlasApp .scTry h2{font-size:23px;margin-bottom:10px}
+.atlasApp .scWatch,.atlasApp .scTotal{background:white;padding:28px;border:1px solid var(--line);border-radius:15px;gap:30px;margin:10px 0 20px}
+.atlasApp :is(.scTotal,.scWatch) h2{margin:10px 0 14px}
+.atlasApp .scWatch .resume{background:transparent;width:auto;border:none;padding:0;margin:0;font-size:15px;color:var(--blue)}
+.atlasApp .scWindows{gap:18px;margin-bottom:18px;color:var(--sage);font-size:14px}
+.atlasApp .scWindows b{display:block;color:var(--ink);margin-top:7px;font-size:22px}
+.atlasApp .scTotal p{margin:6px 0 12px}
+.atlasApp .scTotal button:not(.primary,.textBtn){width:100%;border-top:1px solid var(--line)}
+.atlasApp .scTotal button span{flex:1}
+.atlasApp .scFinding.quickLook{margin:0 0 18px;padding:19px 25px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto;gap:24px;background:#e4ecff;border:1px solid #c7d8ff;color:var(--ink);width:100%;border-radius:15px;align-items:center}
+.atlasApp .scFinding.quickLook:hover{background:#d9e6ff}
+.atlasApp .scFinding.quickLook>span{display:grid;gap:5px}
+.atlasApp .scFinding.quickLook strong{font-size:22px;line-height:1.35;letter-spacing:-.03em}
+.atlasApp .scFinding.quickLook em{font-size:15px;font-style:normal;color:var(--sage)}
+.atlasApp .scFinding.quickLook b{max-width:none;color:var(--blue);white-space:normal}
+.atlasApp .scLevels i{display:block;height:7px;background:var(--old);border-radius:3px}
+.atlasApp .scLevels i:last-child{background:var(--blue)}
+.atlasApp .scEmpty,.atlasApp .scMatch{padding:16px;margin-bottom:14px;background:#e6eef7;border-radius:12px}
+.atlasApp .scMatch button.primary{margin-top:10px}
+.atlasApp .atlasDesk .lensGrid .scope{background:white}
+.atlasApp .atlasDesk .lensGrid .scope:has(.scMatch){background:#f5f9ff}
+.atlasApp :is(.vaRoom,.vaGraph,.vaInfo,.rfScope,.atlasIndex){--green:#006b68;--sage:#526779;--ink:#152e40;--line:#d8e2e9}
+.atlasApp .atlasDesk .atlasMetrics button[aria-pressed=true]{color:var(--blue);background:#ebf1ff}
+.atlasApp .atlasDesk :is(.matrix,.rfScope,.rfGuide){border-radius:14px}
+.atlasApp .atlasDesk button:focus-visible,.atlasApp .scArticle button:focus-visible{outline:3px solid #c34e18;outline-offset:2px}
+@media(max-width:880px){
+ .atlasApp .scArticle,.atlasApp .scWatch,.atlasApp .scTotal{grid-template-columns:minmax(0,1fr);gap:20px}
+ .atlasApp .scDrop{gap:5px 11px}
+ .atlasApp .scDrop button.primary{min-height:48px;padding:11px 15px;font-size:16px}
+ .atlasApp .scGuide{font-size:14px}
+ .atlasApp .scPlay,.atlasApp .scArticle .scPlay{padding:12px 15px 7px;border-radius:14px}
+ .atlasApp .scArticle{padding:0;background:none;gap:16px}
+ .atlasApp .scArticle .scTry{padding:0 8px 9px}
+ .atlasApp .scPlayTitle{margin:12px 0 5px}
+ .atlasApp .scPlay h2{font-size:22px;margin-bottom:10px}
+ .atlasApp .scPoints button small{font-size:12px}
+ .atlasApp .scPoints button b{font-size:22px}
+ .atlasApp .scBrowse{gap:4px 12px;padding:12px 0}
+ .atlasApp .scBrowse a{font-size:14px;gap:5px}
+ .atlasApp .scFinding.quickLook{grid-template-columns:1fr;gap:9px;padding:14px 16px;margin-bottom:12px}
+ .atlasApp .scFinding.quickLook strong{font-size:19px}
+ .atlasApp .scFinding.quickLook .scLevels{font-size:14px}
+ .atlasApp .scWatch,.atlasApp .scTotal{padding:15px;gap:12px}
+}
+@media(max-width:820px){
+ .atlasApp .atlasDesk .lensGrid .scope{grid-row:1;border-top:0}
+ .atlasApp .atlasDesk .lensGrid section:first-child{border-top:1px solid var(--line)}
+}
+@media(max-width:425px){
+ .atlasApp .scDemoBar button{padding:6px 10px}
+ .atlasApp .scDrop .textBtn{font-size:14px;gap:4px}
+ .atlasApp .scDrop button.primary{padding:10px 12px;font-size:15px}
+ .atlasApp .scPoints button small{font-size:11px;letter-spacing:-.04em}
+ .atlasApp .scPoints button:first-child small,.atlasApp .scPoints button:last-child small{width:115%}
+ .atlasApp .scWatch .scWindows{gap:8px;font-size:12px}
+}
+@media print{
+ .atlasApp .scBrowse,.atlasApp .scDrop,.atlasApp .scGuide{display:none}
+}
+.atlasApp .scSteps{display:flex;list-style:none;padding:0;gap:8px;margin:20px 0 0;color:var(--sage);font-size:14px;align-items:center}
+.atlasApp .scSteps li{display:flex;align-items:center;gap:8px}
+.atlasApp .scSteps li+li:before{content:"";width:18px;height:1px;background:#becad5}
+.atlasApp .scSteps [aria-current]{color:var(--blue);font-weight:600}
+.atlasApp .scSteps [aria-current]:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--blue)}
+.atlasApp .scSteps+.heading{margin-top:10px}
+.atlasApp .atlasDesk .scOwn,.atlasApp .scCalendar{display:flex;justify-content:center;align-items:center;gap:10px;margin:12px 0 0;width:100%;min-height:44px;color:var(--blue);border:1px solid #c4d5fe;border-radius:10px;font-weight:600;font-size:15px;text-decoration:none}
+.atlasApp .scCalendar{border:0;justify-content:flex-start}
+.atlasApp .scDays{display:flex;gap:4px;margin:16px 0}
+.atlasApp .scDays i{height:12px;border-radius:3px;flex:1;background:#cadbff;border:1px solid #a3bdf5}
+.atlasApp .scDays i:last-child{background:var(--blue)}
+.atlasApp .scReads{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 14px}
+.atlasApp .scReads a,.atlasApp .scAlerts summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;min-width:min(220px,100%);min-height:46px;text-decoration:none;background:#e6edfd;color:#1d43ae;border-radius:10px;padding:12px 18px;font-size:16px;font-weight:600;cursor:pointer}
+.atlasApp .scReads a:hover,.atlasApp .scAlerts summary:hover{background:#dae5ff}
+.atlasApp .scAlerts{margin-bottom:18px}
+.atlasApp .scAlerts summary span{font-size:14px}
+.atlasApp .atlasIndex h2 svg{color:var(--blue)}
+.atlasApp .atlasIndex [data-index-tool] summary span{color:var(--ink);font-size:15px;line-height:1.36;word-break:keep-all;overflow-wrap:anywhere}
+.atlasApp .atlasIndex [data-index-tool] summary{padding:8px 0}
+.atlasApp .scTry button:not([aria-expanded]){min-height:44px}
+.atlasApp .scTry>div:first-of-type button{display:flex;align-items:center;gap:8px;justify-content:center;padding:12px;width:100%;background:var(--blue);color:white;border:0;border-radius:9px}
+@media(max-width:820px){
+ .atlasApp .scSteps{font-size:13px;margin-top:10px;gap:6px}
+ .atlasApp .scSteps li{gap:5px}
+ .atlasApp .scSteps li+li:before{width:10px}
+ .atlasApp .atlasDesk .toolbar:has(.actions .iconBtn:only-of-type),.atlasApp .atlasDesk .toolbar:has(.actions .iconBtn:nth-last-child(2):first-child){flex-direction:row;align-items:center;gap:6px}
+ .atlasApp .atlasDesk .toolbar .actions:has(.iconBtn:first-child:nth-last-child(2)){width:auto;align-items:center;flex:0 1 auto}
+ .atlasApp .atlasDesk .toolbar>.textBtn{white-space:normal}
+ .atlasApp .atlasDesk .lensBack svg{transform:rotate(180deg)}
+}
+.atlasApp .scWatch small+.primary{margin-top:12px}
+.atlasApp .vaRoom .scCompare{display:grid;gap:15px;background:white;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.atlasApp .scCompare>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.atlasApp .scCompare span{font-size:14px;overflow-wrap:anywhere;color:var(--ink)}
+.atlasApp .scCompare b{font-size:14px;font-variant-numeric:tabular-nums}
+.atlasApp .scCompare>div>i{grid-column:1/-1;height:8px;background:#eef3f7;position:relative;border-radius:3px}
+.atlasApp .scCompare i i{position:absolute;background:var(--old);height:100%;border-radius:3px}
+.atlasApp .scCompare>div+div i i{background:var(--blue)}
+.atlasApp .scCompare em{position:absolute;top:-3px;height:14px;border-left:1px solid #7b8a9e}
+.atlasApp .vaRoom .vaInfo{background:#f4f8fc}
+.atlasApp .vaRoom .vaNumber strong{color:var(--ink)}
+.atlasApp .vaRoom .vaTabs button[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.atlasApp .vaRoom .vaDive{background:var(--blue);color:white}
+.atlasApp .vaRoom .vaDive:hover{background:#193faf}
+.atlasApp .vaRoom .vaBoard{border-radius:15px;border-color:var(--line)}
+.atlasApp .vaRoom .vaGraph{background:white}
+.atlasApp [data-page=deep] .heading{scroll-margin-top:14px}
+@media(max-width:820px){
+ .atlasApp .atlasDesk .lens{gap:9px}
+ .atlasApp .atlasDesk .lensStrip button span{height:58px}
+ .atlasApp .atlasDesk .lensStrip{gap:6px;padding-bottom:10px}
+ .atlasApp .atlasDesk .lens .rfExtra{gap:7px;margin-top:4px}
+}
+@media(max-height:680px) and (max-width:820px){
+ .atlasApp .atlasDesk .lensStrip button span{height:43px}
+ .atlasApp .atlasDesk .lens .rfExtra{padding:11px}
+ .atlasApp .atlasDesk .lens .rfExtra .between{grid-row:1}
+ .atlasApp .atlasDesk .lens h2{font-size:19px}
+}
+/* This panel and its controls share one light surface, including unlinked tools. */
+.atlasApp .vaRoom .vaInfo,.atlasApp .vaRoom .vaInfo :is(h3,dd,.vaControlRow button,.vaPrompt,.lensNext b,.scCompare b){color:var(--ink)}
+.atlasApp .vaRoom .vaInfo :is(dt,.vaControlRow span,.vaNumber span,.vaLinks small,.rfMore strong,.lensNext small){color:var(--sage)}
+.atlasApp .vaRoom .vaInfo :is(.vaCompare button,button.rfAction,.vaLinks a){color:var(--blue)}
+.atlasApp .vaRoom .vaInfo .vaCompare span{background:#e3ecff;color:var(--ink);border-color:var(--blue)}
+.atlasApp .vaRoom .vaInfo :is(dl div,.rfMore,.vaControlRow button,.vaLinks a,.lensNext){border-color:#c4d1de}
+.atlasApp .vaRoom .vaInfo :is(.vaControlRow button,button.rfAction,.vaLinks a):hover{background:#e3ebff;color:#1839a7}
+.atlasApp .vaRoom .vaInfo .vaLinks>div:first-child a{background:#dce7fd;color:#12367e}
+.atlasApp .vaRoom .vaInfo .vaLinks>div:first-child a small{color:#314973}
+.atlasApp .vaRoom .vaInfo .vaDive{background:var(--blue);color:white;border-color:var(--blue)}
+.atlasApp .vaRoom .vaInfo .vaDive:hover{background:#193faf}
+.atlasApp .vaRoom .vaInfo .vaControlRow button{min-width:44px;min-height:44px}
+.atlasApp .vaRoom .vaInfo .vaCompare button{min-height:44px}
+.atlasApp .vaRoom .scCompare b{overflow-wrap:anywhere;min-width:0}
+.atlasApp .vaRoom .scCompare>div{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
+@supports (reading-flow:grid-rows){
+ @media(max-width:820px){.atlasApp .atlasDesk .lensGrid{reading-flow:grid-rows}}
+}
+@media(max-width:800px){
+ .atlasApp .vaRoom .vaInfo .vaControlRow button.vaUp{min-width:max-content;white-space:nowrap;flex-shrink:0;width:auto;padding-right:5px}
+}
+@media(min-width:801px){
+ .atlasApp .vaRoom[data-mode=funnel] .vaBars:not(:has([data-chart-mark="5"],.vaBefore,.vaEstimate)){gap:8px}
+ .atlasApp .vaRoom[data-mode=funnel] .vaBars:not(:has([data-chart-mark="5"],.vaBefore,.vaEstimate)) .vaLane{height:clamp(54px,8vh,88px)}
+ .atlasApp .vaRoom[data-mode=funnel] .vaBars:not(:has([data-chart-mark="5"],.vaBefore,.vaEstimate)) .vaFill{height:74%;top:13%;border-radius:6px}
+ .atlasApp .vaRoom[data-mode=funnel] .vaBars:not(:has([data-chart-mark="5"],.vaBefore,.vaEstimate)) .vaMark{font-size:17px}
+ .atlasApp .vaRoom[data-mode=funnel] .vaMark b{font-size:17px}
+}

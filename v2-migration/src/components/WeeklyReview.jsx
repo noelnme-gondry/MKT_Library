@@ -1,4 +1,5 @@
 "use client";
+import { workspaceFileStatus, fileStatusMessage, storagePolicy } from "@/lib/workspace-storage/fileStatus";
 import { DECISION_CLOSURE_REASONS, decisionClosureLabel } from "@/lib/decisionClosure";
 import DecisionPlanReview from "@/components/weekly-review/DecisionPlanReview";
 import { readDecisionPlan, assessDecisionPlan } from "@/lib/decisionPlan";
@@ -72,10 +73,7 @@ const COPY = {
     remove: "삭제",
     imported: (count) => `${count}개의 결정 기록을 불러왔습니다.`,
     importError: "결정 기록을 찾지 못했습니다. 결과 카드에서 내보낸 CSV인지 확인해 주세요.",
-    privacySession: "현재 세션에서만 유지됩니다. 새로고침 뒤에도 보려면 유효한 Pro와 기기 저장 설정이 필요합니다.",
-    privacySaved: "결정 요약과 직접 올린 원본 파일을 이 기기에 마지막 사용 후 90일까지 저장 중입니다. 서버로 전송하지 않으며, 저장 화면에서 언제든 지울 수 있습니다.",
     persistence: "원본 파일과 결정 기록을 이 기기에 저장",
-    persistenceHint: "Pro 이용기간 중 저장한 CSV·XLSX 원본 파일과 결정 기록을 이 브라우저에 마지막 사용 후 90일까지 보관하며 서버로 전송하지 않습니다. 공용 기기라면 켜지 마세요. 끄면 저장본은 제거되고 현재 세션 기록은 유지됩니다.",
     persistenceError: "브라우저 저장소를 사용할 수 없어 저장을 켜지 못했습니다. CSV로 내보내 보관해 주세요.",
     clear: "전체 기록 삭제",
     clearConfirm: "이 브라우저의 결정 기록을 모두 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
@@ -196,10 +194,7 @@ const COPY = {
     remove: "Remove",
     imported: (count) => `Imported ${count} decision ${count === 1 ? "record" : "records"}.`,
     importError: "No decision records found. Check that this is a CSV exported from a result card.",
-    privacySession: "Kept for this session only. Active Pro and device storage are required to keep new records after a reload.",
-    privacySaved: "Decision summaries and files you upload directly are stored on this device until 90 days after their last use. Nothing is sent to a server, and you can remove them at any time in Storage.",
     persistence: "Store source files and decision records on this device",
-    persistenceHint: "CSV/XLSX source files and decision records saved while Pro is active stay in this browser until 90 days after their last use and are never sent to a server. Do not enable this on a shared device. Turning it off removes persisted copies while keeping this session's records.",
     persistenceError: "Browser storage is unavailable, so retention could not be enabled. Export a CSV to keep these records.",
     clear: "Delete all records",
     clearConfirm: "Delete every decision record in this browser? This cannot be undone.",
@@ -403,6 +398,7 @@ export default function WeeklyReview({ locale = "ko", embedded = false, toolFilt
   const activeDataGroup = useAppStore((state) => state.activeDataGroup);
   const decisionSessionRecordIds = useAppStore((state) => state.decisionSessionRecordIds);
   const isPersistenceEnabled = useAppStore((state) => state.decisionPersistenceEnabled);
+  const fileStatus = useAppStore(workspaceFileStatus);
   const setDecisionPersistenceEnabled = useAppStore((state) => state.setDecisionPersistenceEnabled);
   const importDecisionRecords = useAppStore((state) => state.commitImportedDecisionRecords);
   const updateDecisionRecord = useAppStore((state) => state.commitDecisionRecord);
@@ -635,7 +631,8 @@ export default function WeeklyReview({ locale = "ko", embedded = false, toolFilt
       <section className={`weekly-review-page__storage ${isPersistenceEnabled ? "is-enabled" : ""}`}>
         <div>
           <strong>{t.persistence}</strong>
-          <p>{t.persistenceHint}</p>
+          <p>{storagePolicy[locale] || storagePolicy.ko}</p>
+          <p className="weekly-review-page__privacy" aria-live="polite">{fileStatusMessage(fileStatus,locale)}</p>
         </div>
         <label>
           <input
@@ -693,7 +690,7 @@ export default function WeeklyReview({ locale = "ko", embedded = false, toolFilt
           <button type="button" className="btn small primary" onClick={() => { clearDecisionRecords(); setClearPending(false); }}>{t.clearAction}</button>
         </div>
       </section>}
-      <p className="weekly-review-page__privacy">{isPersistenceEnabled ? t.privacySaved : t.privacySession}</p></>}
+      </>}
       {sortedRecords.length > 0 && <section className="weekly-review-page__ledger" aria-label={t.title}>
           {sortedRecords.map((record) => {
             const status = getDecisionReviewBucket(record, todayKey);

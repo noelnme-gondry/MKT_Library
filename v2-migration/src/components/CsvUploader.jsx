@@ -1,8 +1,11 @@
 "use client";
+import {createPortal} from "react-dom";
+import {IntakeSlot} from "./atlas/IntakeSlot";
 import MappingEditorDialog from "@/components/ds/MappingEditorDialog";
 import { accountRequest } from "@/lib/account/accountClient";
 import { applyAccountMappings } from "@/lib/account/mappingContract";
 import { hasPaidAccess } from "@/lib/subscription/entitlement";
+import { workspaceFileStatus, fileStatusMessage } from "@/lib/workspace-storage/fileStatus";
 import { isDemoData } from "@/lib/dataOrigin";
 import { useClientReady } from "@/lib/useClientReady";
 import React, { useState, useRef, useMemo, useEffect, useImperativeHandle, useId } from "react";
@@ -28,7 +31,7 @@ import { applyCompatibleMemory, buildMappingMemoryRecord, mappingMemoryEnabled, 
 import { clearMappingMemory, confirmMappingMemory, listMappingMemory, putMappingMemory } from "@/lib/data-import/memory/indexedDbMappingMemory";
 import { tableToRecords } from "@/lib/data-import/detectHeaderRow";
 import { prepareCsvParseInput } from "@/lib/data-import/csvParseInput";
-import { detectDatasetSignature } from "@/lib/data-import/detectDatasetSignature";
+import { describeDatasetSignature, detectDatasetSignature } from "@/lib/data-import/detectDatasetSignature";
 import { wideToLong } from "@/lib/data-import/wideToLong";
 import { getTransformRecipe, saveTransformRecipe } from "@/lib/data-import/localHistory";
 import { buildMappingContract } from "@/lib/data-import/mappingContract";
@@ -96,9 +99,6 @@ const CSV_COPY = {
     changeCsvBtn: "⟳ CSV 변경",
     sheetConnectedLabel: "구글 시트 연동됨",
     savedMappingApplied: "이 브라우저에 기억된 컬럼 매핑을 적용했습니다",
-    storingOnDevice: "이 기기에 저장하는 중…",
-    storedOnDevice: "이 기기에 저장됨 · 마지막 사용 후 90일",
-    storageUnavailable: "이 기기에 저장하지 못했습니다. 분석은 그대로 됩니다.",
     refreshSheetBtn: "최신 데이터 불러오기",
     refreshingSheet: "불러오는 중…",
     changeSheetBtn: "시트 변경",
@@ -153,7 +153,6 @@ const CSV_COPY = {
     mappingBlockedConflict: "같은 표준 필드에 여러 CSV 컬럼이 선택됐습니다. 하나만 남겨 주세요.",
     mappingBlockedConfirm: "'확인 필요' 상태인 필수 컬럼을 확인해 주세요.",
     semanticBlocked: "아직 의미가 정해지지 않은 필수 컬럼이 있습니다. 위 매핑에서 그 컬럼의 항목을 골라 주세요. 자주 쓰는 컬럼이면 마이페이지의 ‘내 컬럼 매핑’에 저장해 두면 다음부터 자동으로 적용됩니다.",
-    signatureSummary: (source, grain) => `데이터 형태 추정: ${source} · ${grain}`,
     wideWarning: "기간이 열로 펼쳐진 형식입니다. 날짜 열을 행으로 바꾼 뒤 값의 의미를 직접 매핑해 주세요.",
     wideTransformTitle: "날짜 열 전개형 보고서를 찾았습니다",
     wideTransformDesc: (count) => `${count}개의 날짜 열을 행으로 바꿉니다. 원래의 차원 컬럼은 유지하고, 기간별 숫자는 “기간별 값”으로 만듭니다. 비용·성과·매출 중 무엇인지 추정하지 않습니다.`,
@@ -185,9 +184,6 @@ const CSV_COPY = {
     changeCsvBtn: "⟳ Change CSV",
     sheetConnectedLabel: "Connected to Google Sheets",
     savedMappingApplied: "Applied the column mapping remembered in this browser",
-    storingOnDevice: "Saving on this device…",
-    storedOnDevice: "Saved on this device · 90 days after last use",
-    storageUnavailable: "This file could not be stored on this device. Analysis still works.",
     refreshSheetBtn: "Fetch latest data",
     refreshingSheet: "Fetching…",
     changeSheetBtn: "Change sheet",
@@ -242,7 +238,6 @@ const CSV_COPY = {
     mappingBlockedConflict: "Multiple CSV columns are assigned to the same standard field. Keep only one.",
     mappingBlockedConfirm: "Confirm every required column marked “Confirmation needed.”",
     semanticBlocked: "A required column has no meaning yet. Choose its field in the mapping above. If you use that column often, save it under ‘My column mappings’ in My account and it will apply automatically next time.",
-    signatureSummary: (source, grain) => `Detected shape: ${source} · ${grain}`,
     wideWarning: "This is a period-as-columns report. Convert date columns to rows, then map the value meaning yourself.",
     wideTransformTitle: "Date-column report detected",
     wideTransformDesc: (count) => `This will turn ${count} date columns into rows. Dimension columns stay intact and each period number becomes “Period value.” We do not guess whether it means cost, outcome, or revenue.`,
@@ -290,10 +285,13 @@ export default function CsvUploader({
   onImportStart = null,
   onPrepared = null,
   onImportFailed = null,
+  validateImport = null,
+  mappedInputError = null,
   // 분석이 끝나면 매핑을 한 줄 요약으로 접는다(결과가 먼저 보이게). 이미 편집 창 안에서
   // 여는 곳(5-2 대시보드)과 업로드 자체가 할 일인 곳(주간 리뷰의 다음 기간 업로드)은 false.
   collapseWhenAnalyzed = true,
 }) {
+  const slot = React.useContext(IntakeSlot);
   const T = CSV_COPY[locale] || CSV_COPY.ko;
   const launchSample = useSampleAnalysis(locale);
   // 가이드가 있으면 예시 데이터 버튼은 가이드가 소유한다(아래 중복 블록 차단).
@@ -301,9 +299,7 @@ export default function CsvUploader({
   const isRouterMode = toolId === "start-gate";
   const eventToolId = analyticsToolId || toolId;
   const csvData = useAppStore((s) => s.csvData);
-  const workspaceDatasetSummaries = useAppStore((s) => s.workspaceDatasetSummaries);
-  const workspaceStorageError = useAppStore((s) => s.workspaceStorageError);
-  const deviceStorageEnabled = useAppStore((s) => s.decisionPersistenceEnabled && hasPaidAccess(s.entitlement));
+  const fileStatus = useAppStore(workspaceFileStatus);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const writeCsvData = useAppStore((s) => s.setCsvData);
   const setCsvData = data => writeCsvData(data, activeProjectId);
@@ -328,6 +324,20 @@ export default function CsvUploader({
   const [isStartingAnalysis, setIsStartingAnalysis] = useState(false);
   const [importAnnouncement, setImportAnnouncement] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const quick = entryVariant === "atlas-quick";
+  const pendingRetry = useRef(null);
+  // A worker can finish before React has enabled the picker again. Atlas
+  // returns focus on failure, so notify it after that DOM update.
+  useEffect(() => {
+    if (isImporting || !pendingRetry.current) return;
+    const failure = pendingRetry.current;
+    pendingRetry.current = null;
+    onImportFailed?.(failure);
+  }, [isImporting, errorMsg, onImportFailed]);
+  const notifyFailure = failure => {
+    if (quick) pendingRetry.current = failure;
+    else onImportFailed?.(failure);
+  };
   // 구글 시트 연동 상태(§sheet refresh/change UX). refreshingSheet=재조회 중,
   // sheetChangeOpen=hasFile 화면에서 "시트 변경" 눌러 URL 폼을 다시 펼친 상태.
   const [refreshingSheet, setRefreshingSheet] = useState(false);
@@ -369,7 +379,7 @@ export default function CsvUploader({
   const reportImportFailure = ({ message, source, state }) => {
     setErrorMsg(message);
     trackImportFailure(source, state);
-    onImportFailed?.({ source, state });
+    notifyFailure({ source, state });
   };
 
   useEffect(() => {
@@ -442,6 +452,13 @@ export default function CsvUploader({
     if (requestId !== preparationRequestRef.current || activeProjectId !== useAppStore.getState().activeProjectId) return;
     const canonicalData = buildCanonicalDataset({ raw, headers, mapping });
     const mappedRows = buildLegacyRows({ raw, legacyMapping: mapping, semanticBindings: semanticMapping?.bindings || [], toolId });
+    const review = validateImport?.({ raw, mapping, mappedRows });
+    const rejection = typeof review === "string" ? review : review?.error;
+    if (rejection) {
+      reportImportFailure({ message: rejection, source, state: "invalid_data" });
+      return;
+    }
+    if (review?.demo) source = "demo";
     const canonicalDataV2 = buildCanonicalDatasetV2({ raw, headers, bindings: semanticMapping?.bindings || [], valueBindingRecipes: semanticMapping?.valueBindingRecipes || [], representation: semanticMapping?.profile?.representation || "tabular" });
     const displayName = worksheetName ? `${fileName} · ${worksheetName}` : fileName;
 
@@ -472,6 +489,7 @@ export default function CsvUploader({
   };
 
   const processFile = async (file) => {
+    pendingRetry.current = null;
     setErrorMsg("");
     setImportAnnouncement("");
     setIsImporting(true);
@@ -618,7 +636,7 @@ export default function CsvUploader({
     setIsImporting(false);
     setErrorMsg("");
     setImportAnnouncement("");
-    onImportFailed?.({ source: "csv", state: "cancelled" });
+    notifyFailure({ source: "csv", state: "cancelled" });
   };
 
   // 시트도 일반 업로드와 같은 prepare 경로를 탄다. 즉, 같은 헤더의 이전 매핑 recipe를
@@ -730,8 +748,6 @@ export default function CsvUploader({
     // 단위로 맞춰, 다른 화면에서 마지막 표시 통화가 새어 들어오지 않게 한다.
     setDisplayCurrency(currency);
   };
-  const currentWorkspaceDataset = workspaceDatasetSummaries.find((entry) => entry.group === sheetSourceScope && entry.fileName === csvData?.fileName && entry.rowCount === csvData?.raw?.length);
-  const isWorkspaceSavePending = deviceStorageEnabled && !!csvData?.workspaceSource && !currentWorkspaceDataset;
   // 자동 로드하지 않는다. 예전에는 도구에 들어가면 곧장 샘플 분석 화면이 떠서,
   // "내 데이터를 올리는 곳"이라는 사실도 "이 도구가 뭘 보여주는지"도 가려졌다.
   // 이제 빈 화면 대신 브리프(질문·답·볼 수 있는 것)와 눈에 띄는 예시 버튼을 준다.
@@ -819,14 +835,15 @@ export default function CsvUploader({
   // 도구는 기존 필수 컬럼 게이트를 그대로 사용한다.
   const dataEligibility = useMemo(() => {
     if (!ANALYSIS_CONTRACTS[toolId] || !csvData.canonicalData) return null;
-    return evaluateEligibility({ toolId, mapping: csvData.mapping, canonicalData: csvData.canonicalData, locale });
-  }, [toolId, csvData.mapping, csvData.canonicalData, locale]);
+    return evaluateEligibility({ toolId, mapping: csvData.mapping, canonicalData: csvData.canonicalData, locale, source: csvData });
+  }, [toolId, csvData, locale]);
   const semanticBindings = csvData.mappingBindingsV2?.length
     ? csvData.mappingBindingsV2
     : semanticBindingsFromLegacyMapping(csvData.mapping);
   const semanticEligibility = evaluateV2Eligibility({ toolId, bindings: semanticBindings });
 
-  if (!hasFile) {
+  if (!hasFile || quick) {
+    const localInput = <input type="file" accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden ref={fileInputRef} onChange={handleFileChange} disabled={!isHydrated || isImporting} />;
     const sheetEntry = <GoogleSheetConnect
       onLoaded={handleSheetLoaded}
       onImportStart={() => {
@@ -846,8 +863,8 @@ export default function CsvUploader({
         {/* Keep this as the first child in both render branches so React
             preserves one live region while upload state changes. */}
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{isImporting ? T.importing : importAnnouncement}</div>
-        {showGuide && <CsvGuide toolId={toolId} onTryExample={handleLoadDemo} locale={locale} helpAction={<VideoHelpButton topic="import" locale={locale}>{locale === "en" ? "How to upload" : "업로드 방법 보기"}</VideoHelpButton>} />}
-        {!actionsAbove && helpEntry && <div className="tutorial-upload-entry">{helpEntry}</div>}
+        {showGuide && <CsvGuide toolId={toolId} analyticsToolId={eventToolId} onTryExample={handleLoadDemo} locale={locale} helpAction={<VideoHelpButton topic="import" locale={locale}>{locale === "en" ? "How to upload" : "업로드 방법 보기"}</VideoHelpButton>} />}
+        {!quick && !actionsAbove && helpEntry && <div className="tutorial-upload-entry">{helpEntry}</div>}
         {pendingWorkbook ? (
           <section className="required-banner" style={{ borderLeftColor: "var(--primary)" }}>
             <strong>{T.workbookTitle}</strong>
@@ -873,6 +890,16 @@ export default function CsvUploader({
               <button className="ab-pill" onClick={cancelPendingImport}>{T.cancelImportBtn}</button>
             </div>
           </section>
+        ) : quick ? (
+          <>
+            <button type="button" data-own-picker="" disabled={!isHydrated || isImporting} onClick={() => fileInputRef.current?.click()}>
+              {isImporting ? T.importing : hasFile && !isDemo
+                ? (locale === "en" ? "Replace CSV or Excel" : "CSV · Excel 교체")
+                : (locale === "en" ? "Open my CSV or Excel" : "내 CSV · Excel 열기")}
+            </button>
+            {localInput}
+            {isImporting && <button type="button" className="ab-pill" onClick={cancelActiveImport}>{T.cancelActiveImportBtn}</button>}
+          </>
         ) : (
           <>
         {actionsAbove && <div className="csv-upload-entry-toolbar">{sheetEntry}{templateEntry}{helpEntry}</div>}
@@ -909,7 +936,7 @@ export default function CsvUploader({
           <div className="csv-drop-sub">{T.dropSub}</div>
         </button>
         <p id={fileHintId} className="csv-drop-sub">{T.dropSizeHint}</p>
-        <input type="file" accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden ref={fileInputRef} onChange={handleFileChange} disabled={!isHydrated || isImporting} />
+        {localInput}
         {!actionsAbove && templateEntry && <div className="csv-upload-quick-actions">{templateEntry}</div>}
         {isImporting && <button type="button" className="ab-pill" onClick={cancelActiveImport} style={{ marginTop: "10px" }}>{T.cancelActiveImportBtn}</button>}
         {!actionsAbove && sheetEntry}
@@ -941,7 +968,7 @@ export default function CsvUploader({
   const needsReview = mappingAssessments.filter((assessment) => assessment.state === "review" || assessment.state === "must_confirm").length;
   const mappingBlocked = mappingConflicts.length > 0 || hasRequiredMustConfirm;
   const semanticBlocked = !isDemo && semanticEligibility.status === "blocked";
-  const analysisBlocked = currencyMissing || (missing.length === 0 && (dataEligibility?.status === "blocked" || mappingBlocked || semanticBlocked));
+  const analysisBlocked = Boolean(mappedInputError) || currencyMissing || (missing.length === 0 && (dataEligibility?.status === "blocked" || mappingBlocked || semanticBlocked));
   const analysisSource = isDemo ? "demo" : isSheetSourced ? "google_sheets" : csvData?.importSource || "csv";
   const blockedState = missing.length > 0
     ? "missing_required"
@@ -963,12 +990,12 @@ export default function CsvUploader({
     isStale,
   });
   const confirmAnalysis = () => {
-    if (analysisBlocked || isStartingAnalysis) return;
+    if (analysisBlocked || isImporting || isStartingAnalysis) return;
     const confidenceBucket = needsReview || mappingConflicts.length ? "review" : "high";
     const analysisType = productAnalysisType(eventToolId);
     const event = { tool_id: eventToolId, source: analysisSource, row_count: csvData?.raw?.length || 0, analysis_type: analysisType, mapped_count: mappedCount, confidence_bucket: confidenceBucket, conflict_count: mappingConflicts.length, missing_required_count: missing.length, locale };
     trackProductEvent("mapping_confirmed", { ...event, placement: analyticsPlacement });
-    trackProductEventOnce("analysis_started", analysisResultEventKey(eventToolId, analysisType, computeAnalyzeSig(csvData), "", locale), event);
+    trackProductEventOnce("analysis_started", analysisResultEventKey(eventToolId, analysisType, computeAnalyzeSig(csvData), "", locale, csvData), event);
     if (isMappingMemoryEnabled) {
       const profiles = Object.fromEntries((csvData.semanticMapping?.profile?.columns || []).map((profile) => [profile.header, profile]));
       const context = { representation: csvData.semanticMapping?.profile?.representation || "tabular", roleFamilies: (csvData.mappingBindingsV2 || []).map((binding) => binding.role).filter(Boolean) };
@@ -1044,6 +1071,8 @@ export default function CsvUploader({
           <CsvUploader
             toolId={toolId}
             refreshRef={refreshRef}
+            validateImport={validateImport}
+            mappedInputError={mappedInputError}
             analyticsToolId={analyticsToolId}
             showToolGuide={false}
             locale={locale}
@@ -1085,9 +1114,17 @@ export default function CsvUploader({
           </span>
         </div>
         {!isRouterMode && <AnalysisStatusBadge status={analysisStatus} locale={locale} compact />}
+        {validateImport && !isSheetSourced && (
+          <>
+            <button type="button" className="ab-pill" disabled={!isHydrated || isImporting} onClick={() => fileInputRef.current?.click()}>
+              {locale === "en" ? "Replace CSV" : "CSV 교체"}
+            </button>
+            <input type="file" accept=".csv,text/csv" hidden ref={fileInputRef} onChange={handleFileChange} disabled={!isHydrated || isImporting} />
+          </>
+        )}
         {!isDemo && !isSheetSourced && (
           <button className="ab-pill csv-change-btn" title={T.changeCsvTitle} onClick={handleReset}>
-            {T.changeCsvBtn}
+            {validateImport ? (locale === "en" ? "Clear file" : "파일 비우기") : T.changeCsvBtn}
           </button>
         )}
       </div>
@@ -1112,9 +1149,9 @@ export default function CsvUploader({
       {csvData.importInsights?.recipeApplied && (
         <div className="csv-memory-note">◉ {T.savedMappingApplied}</div>
       )}
-      {!isDemo && !isSheetSourced && deviceStorageEnabled && csvData?.workspaceSource && (
-        <div className={`csv-memory-note${workspaceStorageError ? " is-error" : ""}`}>
-          ◉ {workspaceStorageError ? T.storageUnavailable : isWorkspaceSavePending ? T.storingOnDevice : T.storedOnDevice}
+      {!isDemo && !isSheetSourced && csvData?.workspaceSource && (
+        <div className={`csv-memory-note${fileStatus==="failed" ? " is-error" : ""}`} aria-live="polite">
+          ◉ {fileStatusMessage(fileStatus,locale)}
         </div>
       )}
 
@@ -1181,16 +1218,16 @@ export default function CsvUploader({
         <div className="required-banner">
           <strong>{T.missingTitle}</strong>
           <p className="required-banner__description">
-            {T.missingLabel}{reqLabels.map((l, i) => (
+            {mappedInputError || <>{T.missingLabel}{reqLabels.map((l, i) => (
               <span key={i}><code className="inline">{l}</code>{i < reqLabels.length - 1 ? ", " : ""}</span>
-            ))}
+            ))}</>}
           </p>
         </div>
       ) : analysisBlocked ? (
         <div className="required-banner">
           <strong>{mappingBlocked || semanticBlocked ? T.mappingBlockedTitle : T.dataBlockedTitle}</strong>
           <p className="required-banner__description">
-            {mappingConflicts.length ? T.mappingBlockedConflict : hasRequiredMustConfirm ? T.mappingBlockedConfirm : semanticBlocked ? T.semanticBlocked : formatEligibilityBlocker(dataEligibility, locale) || T.dataBlockedHint}
+            {mappedInputError || (mappingConflicts.length ? T.mappingBlockedConflict : hasRequiredMustConfirm ? T.mappingBlockedConfirm : semanticBlocked ? T.semanticBlocked : formatEligibilityBlocker(dataEligibility, locale) || T.dataBlockedHint)}
           </p>
         </div>
       ) : (
@@ -1200,7 +1237,7 @@ export default function CsvUploader({
         </div>
       ))}
 
-      {!isRouterMode && csvData.canonicalData && <DataQualityReport canonicalData={csvData.canonicalData} mappedRows={csvData.mappedRows} mapping={csvData.mapping} toolId={toolId} eligibility={dataEligibility} locale={locale} />}
+      {!isRouterMode && !mappedInputError && csvData.canonicalData && <DataQualityReport canonicalData={csvData.canonicalData} mappedRows={csvData.mappedRows} mapping={csvData.mapping} toolId={toolId} eligibility={dataEligibility} locale={locale} />}
 
       {(!isRouterMode || showMappingReview) && <section data-information-section=""
         className="csv-mapping-block"
@@ -1219,7 +1256,7 @@ export default function CsvUploader({
           <div className={`csv-recognition-summary ${mappingConflicts.length ? "has-conflict" : ""}`}>
             <strong>{T.recognitionSummary(mappedCount, csvData.headers.length, needsReview, mappingConflicts.length)}</strong>
             {!isRouterMode && <span className="csv-recognition-hint">{T.recognitionHint}</span>}
-            {!isRouterMode && datasetSignature && <div className="csv-recognition-signature">{T.signatureSummary(datasetSignature.source, datasetSignature.grain)}{datasetSignature.needsWideToLong ? ` · ⚠ ${T.wideWarning}` : ""}</div>}
+            {!isRouterMode && datasetSignature && <div className="csv-recognition-signature">{describeDatasetSignature(datasetSignature, locale)}{datasetSignature.needsWideToLong ? ` · ⚠ ${T.wideWarning}` : ""}</div>}
           </div>
         )}
         {attentionHeaders.length > 0 && (
@@ -1351,18 +1388,31 @@ export default function CsvUploader({
         </div>
       )}
 
+      {slot && slot.dataset.readyFor === toolId && !isAnalyzed && !isDemo && !mappingReviewActionLabel &&
+        createPortal(mappingNeedsAttention ? (
+          <span role="status">{missing.length
+            ? (locale === "en" ? "Connect these columns first — " : "먼저 연결할 열 · ") + missing.map(group =>
+              group.split("|").map(key => localizedStandardFieldLabel(key, locale)).join(locale === "en" ? " or " : " 또는 ")).join(" · ")
+            : mappedInputError || (locale === "en" ? "Check the source and column matches before analysis." : "분석 전 원본과 열 연결을 확인하세요.")}</span>
+        ) : <>
+          <span>{Object.entries(csvData.mapping).filter(([, key]) => requiredFieldKeys.has(key))
+            .map(([header, key]) => <small key={header}>{header} → {localizedStandardFieldLabel(key, locale)}</small>)}</span>
+          <button type="button" className="csv-analysis-action" data-quick-confirm="" onClick={confirmAnalysis} disabled={isImporting || isStartingAnalysis}>
+            {T.analyzeBtn}
+          </button>
+        </>, slot)}
       {(isRouterMode || missing.length === 0) && !analysisBlocked && !mappingReviewActionLabel && (
         isAnalyzed ? (
           <div className="csv-analysis-cta-row is-analyzed">
             <span className="csv-analysis-status">{T.analyzedBadge}</span>
             <span className="csv-analysis-hint">{T.analyzedHint}</span>
-            <button data-mobile-task=".csv-analysis-action" className="ab-pill csv-analysis-action" onClick={confirmAnalysis} disabled={isStartingAnalysis}>{T.reanalyzeBtn}</button>
+            <button data-mobile-task=".csv-analysis-action" className="ab-pill csv-analysis-action" onClick={confirmAnalysis} disabled={isImporting || isStartingAnalysis}>{T.reanalyzeBtn}</button>
           </div>
         ) : (
           <div className="csv-analysis-cta-row is-ready">
             <span className="csv-analysis-status">{T.checkMapping}</span>
             <span className="csv-analysis-hint">{T.checkMappingHint}</span>
-            <button data-mobile-task=".csv-analysis-action" className="ab-button csv-analysis-action" onClick={confirmAnalysis} disabled={isStartingAnalysis}>{T.analyzeBtn}</button>
+            <button data-mobile-task=".csv-analysis-action" className="ab-button csv-analysis-action" onClick={confirmAnalysis} disabled={isImporting || isStartingAnalysis}>{T.analyzeBtn}</button>
           </div>
         )
       )}

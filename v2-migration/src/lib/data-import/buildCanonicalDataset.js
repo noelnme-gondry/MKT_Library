@@ -83,7 +83,8 @@ export function buildCanonicalDataset({ raw = [], headers = [], mapping = {} } =
         // canonical dimensions에 보존해 코호트 성숙도·기간 표기에 재사용한다.
         dimensions[standardKey] = normalized;
         if (!normalized && !EMPTY(value)) issues.push({ rowNumber: index + 2, header, code: "invalid_date" });
-      } else if (DIMENSION_KEYS.has(standardKey)) {
+      } else if (DIMENSION_KEYS.has(standardKey) || standardKey === "is_control" || standardKey === "arm_id") {
+        // Experiment labels are not numeric metrics or summary markers. An arm can be named "Total".
         dimensions[standardKey] = normalized;
       } else {
         metrics[standardKey] = normalized;

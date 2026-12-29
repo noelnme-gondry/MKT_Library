@@ -8,7 +8,7 @@ import { stripSourceComments } from "@/test-utils/stripSourceComments";
  * legacy pill 래칫.
  *
  * 배경: 선택형 pill의 정본은 `ds/PillGroup`인데, 손으로 쓴 `.ab-pillgroup` 마크업이
- * **10곳 · 4파일** 남아 있다. 전역 어댑터 `LegacyPillGroupA11y`가 런타임에
+ * 직접 작성한 컨테이너가 남아 있다. 전역 어댑터 `LegacyPillGroupA11y`가 런타임에
  * radiogroup·로빙 tabindex·화살표 이동을 붙여 주므로 지금 당장 조작이 깨지지는
  * 않는다(실측: 옵션은 전부 `button.ab-pill`이고 다중선택 그룹은 없어 어댑터의
  * 단일선택 가정이 성립한다. `<span class="ab-pill">` 10곳은 읽기 전용 표시 칩이라
@@ -18,12 +18,11 @@ import { stripSourceComments } from "@/test-utils/stripSourceComments";
  * 읽히면 부채는 계속 늘고, 계약은 영원히 런타임 DOM 패치에만 존재하게 된다.
  * 그래서 이 검사는 이관을 강제하지 않고 **수가 늘지 않는 것만** 강제한다.
  *
- * 2026-08-19 이관 완료 후 남은 10곳은 **PillGroup을 쓰면 안 되는 자리들**이다:
+ * 남은 컨테이너의 용도
  *   · MarketingResponse 6곳 — pill이 0~1개라 선택 그룹이 아니라 레이아웃 컨테이너
  *   · LtvTab 2곳 — 다중선택(`data-pillgroup="multi"`). radiogroup을 씌우면 거짓 상태를 알린다
- *   · AnomalyTab 1곳 — 한 컨테이너에 선택기 셋. 쪼개면 줄바꿈이 달라진다(레이아웃 변경)
  *   · FunnelTab 1곳 — ON/OFF 토글
- * 그래서 이 수는 더 내려갈 예정이 없다. 대신 아래 "손으로 쓴 단일선택" 검사가
+ * AnomalyTab은 단일선택 3개를 독립된 PillGroup으로 이관했다. 아래 "손으로 쓴 단일선택" 검사가
  * **진짜 계약**을 지킨다 — 새 라디오 그룹을 손으로 쓰면 그게 잡힌다.
  * (`docs/product-ssot.md` §7 · D-05)
  */
@@ -31,8 +30,8 @@ import { stripSourceComments } from "@/test-utils/stripSourceComments";
 const COMPONENTS = path.dirname(fileURLToPath(import.meta.url)).replace(/\/ds$/, "");
 
 // 2026-08-19 실측 기준선. 이관할 때마다 내려간다.
-const BASELINE = 10;
-const BASELINE_FILES = 4;
+const BASELINE = 9;
+const BASELINE_FILES = 3;
 
 function jsxFiles(dir) {
   return readdirSync(dir).flatMap((entry) => {
@@ -108,6 +107,6 @@ describe("legacy pill ratchet", () => {
     // JSX 사용을 찾아야 계약을 검사하는 것이 된다.
     const mounted = jsxFiles(COMPONENTS)
       .some((file) => /<LegacyPillGroupA11y[\s/>]/.test(sourceOf(file)));
-    expect(mounted, "LegacyPillGroupA11y가 어디에도 마운트돼 있지 않다 — 잔여 10곳이 키보드 조작을 잃는다").toBe(true);
+    expect(mounted, "LegacyPillGroupA11y가 마운트되지 않아 기존 선택기에서 키보드 조작을 할 수 없다").toBe(true);
   });
 });

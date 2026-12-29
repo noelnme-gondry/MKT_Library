@@ -4,13 +4,63 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, fireEvent, screen, within } from "@testing-library/react";
 import { useAppStore } from "@/store/useDataStore";
-import BudgetAllocation from "@/components/tools/BudgetAllocation";
+import BudgetAllocation, { allocationMetricText } from "@/components/tools/BudgetAllocation";
 import { buildSampleJourney } from "@/lib/sampleJourney";
-import { AllocationActionSummary, allocationActionPoints, PlannerCreativeStatus, PlannerForecast, PlannerPlanReview } from "@/components/tools/AllocationPlannerPanels";
+import { AllocationActionSummary, allocationActionPoints, PlannerCreativeStatus, PlannerForecast, PlannerPlanReview, PlannerTargetStatus } from "@/components/tools/AllocationPlannerPanels";
+import { assessConformity } from "@/lib/budgetPlanner/conformity";
+import { PLANNER_CONFIG } from "@/lib/budgetPlanner/plannerConfig";
+import { addDays } from "@/lib/budgetPlanner/plannerStats";
+import { allocationMoves } from "@/lib/budgetPlanner/allocationActions";
 import { allocationAt, loserOffScenarioAt, prepareAllocationPlanner } from "@/lib/budgetPlanner/allocationAdapter";
 import { reviewAllocationPlan } from "@/lib/budgetPlanner/planReview";
 import { serializeAllocationPlan } from "@/lib/budgetPlanner/planSnapshot";
 import { vi } from "vitest";
+
+describe("allocation evidence and units", () => {
+  it.each([
+    ["installs", "설치", "installs", "CPI"],
+    ["actions", "액션", "actions", "CPA"],
+    ["pu_d7", "결제", "purchases", "CPA"],
+    ["revenue_d7", "매출", "revenue", "ROAS"],
+  ])("labels %s without changing the goal", (metric, ko, en, metricLabel) => {
+    expect(allocationMetricText(metric, "ko")).toMatchObject({ projected: "예상 " + ko, metricLabel });
+    expect(allocationMetricText(metric, "en")).toMatchObject({ projected: "Projected " + en, metricLabel });
+  });
+
+  it.each([
+    [4000, "below", "과거 최저 미만", "below past range"],
+    [22000, "above", "과거 최고 초과", "above past range"],
+    [4000, null, "관측 범위 밖", "outside the observed range"],
+  ])("separates observed %i (%s) from a proposed cut", (recent, direction, ko, en) => {
+    const asOf = "2024-03-30";
+    const days = new Map();
+    for (let i = 0; i < 90; i++) {
+      const cost = i < PLANNER_CONFIG.conformity.recentDays ? recent : 10000 + (i * 391) % 3600;
+      days.set(addDays(asOf, -i), { cost, result: Math.round(cost / 100 * (1 - 0.012 * Math.sin(i))) });
+    }
+    const diagnosis = assessConformity({ days }, PLANNER_CONFIG, { asOf });
+    expect(diagnosis).toMatchObject({ state: "EXTRAPOLATING", xMin: 10053, xMax: 13586, recentMedianCost: recent });
+    if (direction) expect(diagnosis.direction).toBe(direction);
+    const item = { channel: "KR · Test · OS", state: diagnosis.state, current: recent, cost: recent * 0.7 };
+    const unit = { unit: item.channel, path: { channel: "Test" }, state: item.state, conformity: direction ? diagnosis : undefined };
+    const moves = allocationMoves([item], [unit]);
+    expect(moves[0]).toMatchObject({ direction: "down", reason: { code: "down_outside_history", historyDirection: direction } });
+    for (const locale of ["ko", "en"]) {
+      const text = locale === "ko" ? ko : en;
+      const props = { locale, moves, issues: [{ code: "unallocated", params: { amount: 42 } }], metricLabel: "CPI", fmtMoney: String, fmtResult: String };
+      const view = render(<>
+        <AllocationActionSummary {...props} />
+        <PlannerTargetStatus planner={{ ok: true, units: [unit], windows: { R: { from: addDays(asOf, -6), to: asOf }, B: { from: addDays(asOf, -13), to: addDays(asOf, -7) } } }} allocation={{ items: [item] }} locale={locale} metricLabel="CPI" />
+      </>);
+      expect(view.container.querySelector(".alloc-plan__why").textContent).toContain(text);
+      expect(view.container.textContent.split(text)).toHaveLength(3);
+      const points = allocationActionPoints(props);
+      expect(points[0].text).toContain(text);
+      expect(points[1].text).toContain(locale === "ko" ? "배분 한도" : "allocation limits");
+      view.unmount();
+    }
+  });
+});
 
 function seed(locale) {
   const csv = buildSampleJourney(locale);

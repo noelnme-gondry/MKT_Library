@@ -1,5 +1,6 @@
 "use client";
 import CannibalViews from "./attribution/CannibalViews";
+import MmmScenarios from "@/components/guided/MmmScenarios";
 import { forecastValidationSummary, forecastPathSummary } from "@/lib/analysis-results/forecastAccuracy";
 import RecipeBlock from "@/components/ds/RecipeBlock";
 import { FigureHead } from "@/components/ds/FigurePngButton";
@@ -547,7 +548,7 @@ export default function MarketingResponse({ locale = "ko", initialStage = "trend
   const runMmmAnalyze = (sig) => {
     const analysisType = stage === "hub" ? "mapping" : stage;
     const analysisKey = `${sig}|${target}|${effPlatformFilter}|${stage}`;
-    trackProductEventOnce("analysis_started", analysisResultEventKey("5-18", analysisType, computeAnalyzeSig(csvData), analysisKey, locale), {
+    trackProductEventOnce("analysis_started", analysisResultEventKey("5-18", analysisType, computeAnalyzeSig(csvData), analysisKey, locale, csvData), {
       tool_id: "5-18",
       source: isDemo ? "demo" : "csv",
       row_count: csvData?.raw?.length || 0,
@@ -5382,6 +5383,8 @@ export default function MarketingResponse({ locale = "ko", initialStage = "trend
               )}
               </section>
 
+              {process.env.NEXT_PUBLIC_PLAYBOOK_PREVIEW === "1" && <MmmScenarios channels={sat} quality={mmmQuality} target={tgtKo}
+                currency={sourceCurrency} period={spendReferenceLabel} locale={locale} />}
               {/* 기간 전체에서 실제로 집행된 주만 평균낸 채널별 모델 성과 — 전문가 상세. */}
               {displayedWeeklyChannelPerformance.length > 0 && (
                 <section data-information-section="" className="mmm-result-details mmm-bayesian-expert" data-mmm-flow-step="allocation" >

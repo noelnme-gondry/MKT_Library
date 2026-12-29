@@ -1,3 +1,5 @@
+import { TOOL_REQUIRED_FIELDS } from "./csvConstants";
+import { creativeExampleCsv } from "@/lib/creativeDailyInput";
 import { advancedGuide } from "@/lib/advanced-marketing/catalog";
 import { advancedMap } from "@/lib/advanced-marketing/registry";
 import { operationsGuide } from "@/lib/operations/operationsGuide";
@@ -16,6 +18,20 @@ import { reportGuide } from "@/lib/attributionReports/content";
 //   prep:  string[] — 준비 팁·흔한 실수·주의
 //   example?: string — 예시 CSV(헤더+1~2행)
 // }
+
+function creativeNeeds(id,en) {
+  const content=id==="9-6";
+  const labels={
+    creative_id: [content?"콘텐츠 ID":"소재 ID",content?"Content ID":"Creative ID","날짜별로 같은 대상 연결","Match the same item across dates"],
+    date:["날짜","Date","연속된 일별 기록","Consecutive daily observations"],
+    channel:["채널/매체","Channel","같은 날의 매체별 집행 구분","Separate channels for each day"],
+    impressions:["노출","Impressions","클릭률의 분모","CTR denominator"],
+    clicks:["클릭","Clicks","클릭률 추세","Daily CTR trend"],
+    installs:["설치·전환","Installs or conversions","클릭 후 전환율","Post-click conversion rate"],
+    spend:["비용","Spend","노출당 비용 추세","CPM trend"],
+  };
+  return TOOL_REQUIRED_FIELDS[id].map(col=>({col,label:labels[col][en?1:0],why:labels[col][en?3:2],required:true}));
+}
 
 export const TOOL_GUIDE = {
   ...advancedMap((tool) => advancedGuide(tool, "ko")),
@@ -151,25 +167,25 @@ export const TOOL_GUIDE = {
   },
   // 5-23 증분 분석 — 방법별 데이터가 달라 서브키로 분리("5-23:<method>").
   "5-23:suppression": {
-    when: "같은 기간, 무작위로 광고를 차단한 홀드아웃 그룹 vs 노출 그룹을 비교해 광고가 만든 순증분을 봅니다. 3방법 중 가장 신뢰 높음.",
-    grain: "1행 = 그룹(지역·일자별로 쪼개도 됨)",
+    when: "A/B 대조군도 광고를 봤을 수 있어요. 같은 날짜에 노출군과 광고 차단군을 관측한 파일이 필요합니다. 사전 무작위 배정, 참여자 중복과 동시 변경 여부를 확인하세요.",
+    grain: "날짜별로 노출군과 홀드아웃을 각각 한 행씩 집계",
     needs: [
-      { col: "holdout_group", label: "노출/홀드아웃 구분", why: "exposed(광고 봄) vs holdout(광고 차단) 그룹 구분", required: true },
+      { col: "holdout_group", label: "노출/홀드아웃 구분", why: "실험 배정 기준으로 노출군 exposed(1), 광고 차단군 holdout(0). 단순 미노출 기록은 차단 배정 여부를 알려주지 않습니다.", required: true },
       { col: "numerator", label: "전환수", why: "그룹 전환 건수", required: true },
       { col: "denominator", label: "그룹 인원", why: "그룹 크기(전환율=전환수/인원)", required: true },
-      { col: "date", label: "날짜", why: "넣으면 날짜별 전환율 추이 차트(노출 vs 홀드아웃)", required: false },
+      { col: "date", label: "날짜", why: "각 날짜에 두 그룹이 함께 관측됐는지 확인 (YYYY-MM-DD)", required: true },
       { col: "spend", label: "광고비", why: "노출그룹 비용 → iROAS·증분 CPA", required: false },
       { col: "revenue_d7", label: "매출", why: "노출그룹 매출 → iROAS", required: false },
     ],
     prep: [
-      "무작위 분할(randomized)이어야 인과로 해석됩니다.",
-      "노출/미노출은 지역(Geo)·유저(Ghost ads)·오디언스 홀드아웃으로 나눈 결과를 집계해 올립니다.",
-      "date를 넣고 날짜별 여러 행으로 올리면 전환율 추이 시계열도 함께 나옵니다.",
+      "광고 실험 보고서에서 날짜별로 노출군(exposed)과 차단군(holdout)의 인원과 전환 수를 받으세요. 일반 A/B 파일의 그룹명만 바꿔서는 비교할 수 없습니다.",
+      "실험 전에 정한 기간을 사용하세요. 지역이나 오디언스 단위로 배정했다면 개인 단위 검정의 구간과 p값을 그대로 적용할 수 없습니다.",
+      "전환 수는 0 이상의 정수, 인원은 1 이상의 정수로 입력하세요. 전환 수는 인원을 넘을 수 없습니다.",
     ],
-    example: "date,holdout_group,numerator,denominator,spend,revenue_d7\n2024-05-01,exposed,516,8600,1548000,16512000\n2024-05-01,holdout,378,8600,0,12096000\n2024-05-02,exposed,529,8700,1566000,16928000",
+    example: "date,holdout_group,numerator,denominator,spend,revenue_d7\n2024-05-01,exposed,516,8600,1548000,16512000\n2024-05-01,holdout,378,8600,0,12096000\n2024-05-02,exposed,529,8700,1566000,16928000\n2024-05-02,holdout,384,8700,0,12288000",
   },
   "5-23:on": {
-    when: "안 하던 광고/캠페인을 켠 시점(cutoff) 전후를 비교해, 켜서 얻은 상승분을 봅니다.",
+    when: "광고 시작 전후의 일평균을 비교합니다. 대조군이 있으면 사전 추세를 점검한 뒤 두 그룹의 변화 차이를 추정합니다.",
     grain: "1행 = 하루(날짜)",
     needs: [
       { col: "date", label: "날짜", why: "전후 비교의 시간 축", required: true },
@@ -183,7 +199,7 @@ export const TOOL_GUIDE = {
     example: "date,group,conversions\n2024-04-01,treatment,100\n2024-04-01,control,90\n2024-05-20,treatment,155\n2024-05-20,control,92",
   },
   "5-23:off": {
-    when: "켜뒀던 광고/캠페인을 끈 시점(cutoff) 전후를 비교해, 끄면서 잃은 하락분을 봅니다.",
+    when: "광고 종료 전후의 일평균을 비교합니다. 대조군이 있으면 사전 추세를 점검한 뒤 두 그룹의 변화 차이를 추정합니다.",
     grain: "1행 = 하루(날짜)",
     needs: [
       { col: "date", label: "날짜", why: "전후 비교의 시간 축", required: true },
@@ -252,12 +268,9 @@ export const TOOL_GUIDE = {
   // null을 반환한다).
   "5-6": {
     when: "소재별 성과·피로도(시간이 지나며 반응이 식는지)·속성 효과(어떤 후킹·형식이 잘 되나)를 분석하고 언제 소재를 갈아끼울지 알려줍니다.",
-    grain: "1행 = 하루 × 소재(creative)",
+    grain: "하루에 소재 ID·채널별 한 행. 내 데이터를 넣기 전에 EXAMPLE 행을 모두 지우세요.",
     needs: [
-      { col: "creative_id", label: "소재 ID", why: "소재 단위 집계의 키", required: true },
-      { col: "date", label: "날짜", why: "피로도(시간에 따른 성과 하락) 감지", required: true },
-      { col: "impressions·clicks·installs", label: "노출·클릭·전환", why: "CTR/CVR·승률 계산", required: true },
-      { col: "spend", label: "소재 집행 비용", why: "CPA·효율", required: true },
+      ...creativeNeeds("5-6",false),
       { col: "message_angle·format·hook_type…", label: "소재 속성", why: "속성별 효과(WLS)·조합 매트릭스", required: false },
     ],
     prep: [
@@ -265,16 +278,13 @@ export const TOOL_GUIDE = {
       "조합표는 조합당 소재 5개 이상 있어야 '검증'으로 뜹니다.",
       "결과는 인과가 아니라 '연관'입니다 — 확정은 실험 분석으로 검증하세요.",
     ],
-    example: "creative_id,date,channel,impressions,clicks,installs,spend,message_angle,format\ncr_001,2024-02-01,Meta,52000,1600,210,540000,혜택강조,영상\ncr_002,2024-02-01,Google,48000,1900,180,480000,사례연구,이미지",
+    example: creativeExampleCsv(),
   },
   "9-6": {
     when: "콘텐츠별 반응·신선도(시간이 지나며 반응이 식는지)·속성 효과(어떤 후킹·형식이 잘 되나)를 분석하고 새로 발행/교체할 시점을 알려줍니다.",
-    grain: "1행 = 하루 × 콘텐츠(content)",
+    grain: "하루에 콘텐츠 ID·채널별 한 행. 내 데이터를 넣기 전에 EXAMPLE 행을 모두 지우세요.",
     needs: [
-      { col: "creative_id", label: "콘텐츠 ID", why: "콘텐츠 단위 집계의 키", required: true },
-      { col: "date", label: "날짜", why: "신선도(시간에 따른 반응 하락) 감지", required: true },
-      { col: "impressions·clicks·installs", label: "노출·클릭·전환", why: "CTR/CVR·승률 계산", required: true },
-      { col: "spend", label: "제작·배포 비용", why: "전환당비용·효율", required: true },
+      ...creativeNeeds("9-6",false),
       { col: "message_angle·format·hook_type…", label: "콘텐츠 속성", why: "속성별 효과(WLS)·조합 매트릭스", required: false },
     ],
     prep: [
@@ -282,7 +292,7 @@ export const TOOL_GUIDE = {
       "조합표는 조합당 콘텐츠 5개 이상 있어야 '검증'으로 뜹니다.",
       "결과는 인과가 아니라 '연관'입니다 — 확정은 실험 분석으로 검증하세요.",
     ],
-    example: "creative_id,date,channel,impressions,clicks,installs,spend,message_angle,format\npost_001,2024-02-01,블로그,52000,1600,210,540000,정보성가이드,글\npost_002,2024-02-01,유튜브,48000,1900,180,480000,사례연구,영상",
+    example: creativeExampleCsv(),
   },
   "9-7": {
     when: "콘텐츠 운영 성과를 한 화면에서 요약합니다 — 일별 트래픽 추이·유입경로별 비중·방문당 비용을 시각화(시각화)하고, 최근 성과를 직전 기간과 비교(스코어카드)하고, 트래픽·반응률이 튀는 날을 자동으로 잡아냅니다(이상탐지).",
@@ -498,25 +508,25 @@ export const TOOL_GUIDE_EN = {
     example: "user_id,converted,matches_first_7d,messages_sent_7d,profile_completed\nu10001,1,8,32,1\nu10002,0,1,4,0\nu10003,1,12,45,1",
   },
   "5-23:suppression": {
-    when: "Compare an exposed group vs. a randomized holdout group (ads suppressed) over the same period to see the true incremental lift from ads. The most reliable of the 3 methods.",
-    grain: "1 row = 1 group (can also be split by region/date)",
+    when: "Your A/B control may also have seen ads. Use a report covering the same dates for the exposed group and a holdout where the ad was withheld. Check random assignment, participant overlap and simultaneous changes.",
+    grain: "One row per group per day, including both exposed and holdout",
     needs: [
-      { col: "holdout_group", label: "Exposed/holdout", why: "Distinguishes exposed (saw ads) vs. holdout (ads suppressed) group", required: true },
+      { col: "holdout_group", label: "Exposed/holdout", why: "Use the assigned group, exposed (1) or holdout (0). A missing impression alone does not establish holdout assignment.", required: true },
       { col: "numerator", label: "Conversions", why: "Conversion count for the group", required: true },
       { col: "denominator", label: "Group size", why: "Group size (conversion rate = numerator/size)", required: true },
-      { col: "date", label: "Date", why: "Adding this gives a daily conversion-rate trend chart (exposed vs. holdout)", required: false },
+      { col: "date", label: "Date", why: "Checks that both groups were observed on each date (YYYY-MM-DD)", required: true },
       { col: "spend", label: "Ad spend", why: "Exposed group's cost → iROAS, incremental CPA", required: false },
       { col: "revenue_d7", label: "Revenue", why: "Exposed group's revenue → iROAS", required: false },
     ],
     prep: [
-      "Must be a randomized split to be interpreted causally.",
-      "Upload results aggregated by geo holdout, user (ghost ads), or audience holdout.",
-      "Add date with multiple rows per day to also get a conversion-rate time series.",
+      "Export group size and conversions by date for both exposed and holdout groups from the ad experiment. Renaming A/B groups cannot establish a holdout.",
+      "Use the planned dates. If assignment was by region or audience, the individual-level interval and p-value do not apply directly.",
+      "Use whole counts. Group size must be positive. Conversions must be between zero and group size.",
     ],
-    example: "date,holdout_group,numerator,denominator,spend,revenue_d7\n2024-05-01,exposed,516,8600,1548000,16512000\n2024-05-01,holdout,378,8600,0,12096000\n2024-05-02,exposed,529,8700,1566000,16928000",
+    example: "date,holdout_group,numerator,denominator,spend,revenue_d7\n2024-05-01,exposed,516,8600,1548000,16512000\n2024-05-01,holdout,378,8600,0,12096000\n2024-05-02,exposed,529,8700,1566000,16928000\n2024-05-02,holdout,384,8700,0,12288000",
   },
   "5-23:on": {
-    when: "Compare before vs. after the moment you turned on an ad/campaign that wasn't running, to see the lift from turning it on.",
+    when: "Compare daily averages before and after launch. With a control group, check pre-launch trends before estimating the difference in changes.",
     grain: "1 row = 1 day",
     needs: [
       { col: "date", label: "Date", why: "Time axis for the before/after comparison", required: true },
@@ -530,7 +540,7 @@ export const TOOL_GUIDE_EN = {
     example: "date,group,conversions\n2024-04-01,treatment,100\n2024-04-01,control,90\n2024-05-20,treatment,155\n2024-05-20,control,92",
   },
   "5-23:off": {
-    when: "Compare before vs. after the moment you turned off an ad/campaign that was running, to see what was lost.",
+    when: "Compare daily averages before and after shutdown. With a control group, check prior trends before estimating the difference in changes.",
     grain: "1 row = 1 day",
     needs: [
       { col: "date", label: "Date", why: "Time axis for the before/after comparison", required: true },
@@ -631,12 +641,9 @@ export const TOOL_GUIDE_EN = {
   },
   "5-6": {
     when: "Analyze per-creative performance, fatigue (does response cool off over time), and attribute effects (which hooks/formats perform well), and flag when to swap creatives out.",
-    grain: "1 row = 1 day × creative",
+    grain: "1 row per date, creative ID and channel. Remove EXAMPLE rows before adding your data.",
     needs: [
-      { col: "creative_id", label: "Creative ID", why: "Key for per-creative aggregation", required: true },
-      { col: "date", label: "Date", why: "Detects fatigue (performance decay over time)", required: true },
-      { col: "impressions · clicks · installs", label: "Impressions, clicks, conversions", why: "Computes CTR/CVR and win rate", required: true },
-      { col: "spend", label: "Creative spend", why: "Cost per acquisition, efficiency", required: true },
+      ...creativeNeeds("5-6",true),
       { col: "message_angle · format · hook_type ...", label: "Creative attributes", why: "Per-attribute effect (WLS), combination matrix", required: false },
     ],
     prep: [
@@ -644,16 +651,13 @@ export const TOOL_GUIDE_EN = {
       "The combination table only shows as 'verified' when each combination has 5+ creatives.",
       "The result is association, not causation — confirm with an experiment analysis before acting on it.",
     ],
-    example: "creative_id,date,channel,impressions,clicks,installs,spend,message_angle,format\ncr_001,2024-02-01,Meta,52000,1600,210,540000,Benefit-led,Video\ncr_002,2024-02-01,Google,48000,1900,180,480000,Case study,Image",
+    example: creativeExampleCsv(),
   },
   "9-6": {
     when: "Analyze per-content response, freshness (does response cool off over time), and attribute effects (which hooks/formats perform well), and flag when to publish new content or swap it out.",
-    grain: "1 row = 1 day × content (creative)",
+    grain: "1 row per date, content ID and channel. Remove EXAMPLE rows before adding your data.",
     needs: [
-      { col: "creative_id", label: "Content ID", why: "Key for per-content aggregation", required: true },
-      { col: "date", label: "Date", why: "Detects freshness (response decay over time)", required: true },
-      { col: "impressions · clicks · installs", label: "Impressions, clicks, conversions", why: "Computes CTR/CVR and win rate", required: true },
-      { col: "spend", label: "Production/distribution cost", why: "Cost per conversion, efficiency", required: true },
+      ...creativeNeeds("9-6",true),
       { col: "message_angle · format · hook_type ...", label: "Content attributes", why: "Per-attribute effect (WLS), combination matrix", required: false },
     ],
     prep: [
@@ -661,7 +665,7 @@ export const TOOL_GUIDE_EN = {
       "The combination table only shows as 'verified' when each combination has 5+ pieces of content.",
       "The result is association, not causation — confirm with an experiment analysis before acting on it.",
     ],
-    example: "creative_id,date,channel,impressions,clicks,installs,spend,message_angle,format\npost_001,2024-02-01,Blog,52000,1600,210,540000,Informational guide,Article\npost_002,2024-02-01,YouTube,48000,1900,180,480000,Case study,Video",
+    example: creativeExampleCsv(),
   },
   "9-7": {
     when: "Summarize content operation performance on one screen — visualize daily traffic trend and traffic-source share, cost-per-visit (Visualize), compare recent performance to the prior period (Scorecard), and automatically flag days where traffic or response rate spikes (Anomaly Detection).",

@@ -33,6 +33,32 @@ it("view/export changes preserve calculation references; account presets preserv
   expect(result.current.field("groupModels")[0]).toBe(models);
   expect(result.current.fold.state.export.pngHeader).toBe("title");
 });
+it.each([
+  ["KRW", "34,000,000", "1,020,000,000"],
+  ["USD", "34,000,000.25", "1,020,000,007.5"],
+  ["USD", "0.01", "0.3"],
+  ["KRW", "", ""],
+  ["USD", "-12", "-12"],
+  ["USD", "1.234", "1.234"],
+])("applies the preset period to local %s %s exactly once", (currency, daily, monthly) => {
+  const { result } = renderHook(() => useAllocationRecipe(csv, currency));
+  const controls = () => result.current.controls;
+  const load = period => act(() => result.current.applyPreset([
+    allocationOptionStep("budgetPeriod", period),
+    allocationOptionStep("budget", "99,999"), // A preset cannot replace the local amount.
+  ]));
+  act(() => result.current.setters.budget(daily));
+  load("monthly");
+  expect(controls()).toMatchObject({ budgetPeriod: "monthly", budget: monthly });
+  load("monthly");
+  expect(controls().budget).toBe(monthly);
+  act(() => result.current.applyPreset([{ id: "export.png.title", params: {} }]));
+  expect(controls()).toMatchObject({ budgetPeriod: "monthly", budget: monthly });
+  load("daily");
+  expect(controls()).toMatchObject({ budgetPeriod: "daily", budget: daily });
+  act(() => result.current.setters.budgetPeriod("monthly"));
+  expect(controls().budget).toBe(monthly);
+});
 it("keeps missing metrics rejected and reapplies them when the column returns", () => {
   const { result, rerender } = renderHook(({ data }) => useAllocationRecipe(data), { initialProps: { data: csv } });
   act(() => result.current.field("objective")[1]("roas"));

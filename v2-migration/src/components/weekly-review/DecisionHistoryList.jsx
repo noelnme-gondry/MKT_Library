@@ -1,8 +1,9 @@
 "use client";
 import ModalDialog from "../ds/ModalDialog";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { decisionClosureLabel } from "@/lib/decisionClosure";
 import { confirmReviewExit } from "@/lib/project/reviewDraftGuard";
+import { projectArrival, markProjectVisit, nextDesignStep, returnToAnalysis } from "@/lib/incrementalityReturn";
 import { PROJECT_REVIEW_TOOL_EVENT } from "@/lib/decisionReviewUi";
 import Link from "next/link";
 import { useAppStore } from "@/store/useDataStore";
@@ -131,6 +132,13 @@ export default function DecisionHistoryList({ locale = "ko", anchorId = "wr-hist
   const [message, setMessage] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const activeProjectId = useAppStore(state => state.activeProjectId);
+  const incrementalityRows = useAppStore(state => state.csvGroups.incrementality?.raw);
+  const experimentRows = useAppStore(state => state.csvGroups.experiment?.raw);
+  const creativeRows = useAppStore(state => state.csvGroups.creative?.raw);
+  const arrival = !isSample && (projectArrival(creativeRows, activeProjectId, locale)
+    || projectArrival(experimentRows, activeProjectId, locale)
+    || projectArrival(incrementalityRows, activeProjectId, locale));
+  useEffect(() => { markProjectVisit(arrival); }, [arrival]);
   const changeOpen = id => { if (id === openId || confirmReviewExit(activeProjectId, locale)) { setOpenId(id); if (!isSample) window.history.replaceState(null, "", id ? `#decision-${encodeURIComponent(id)}` : "#wr-history"); } };
   const [toolFilter, setToolFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -230,19 +238,33 @@ export default function DecisionHistoryList({ locale = "ko", anchorId = "wr-hist
   // 버튼 하나로 무엇을 하면 여기 모이는지만 말한다(F4, 2026-09-24). 계정 기록을 불러오는 중이거나
   // 불러오지 못했으면 빈 상태로 단정하지 않는다.
   const isFirstVisit = !isSample && !loading && !loadFailed && rows.length === 0;
+  // On Forward the history anchor can be visible before account loading ends.
+  // Establish the tab origin at commit, before the first keyboard event.
+  useLayoutEffect(() => {
+    if (!arrival || window.location.hash!=="#"+anchorId || document.activeElement!==document.body) return;
+    const title = document.getElementById(anchorId+"-title");
+    title?.focus({preventScroll:true});
+    title?.scrollIntoView?.({block:"nearest"});
+  }, [arrival, anchorId, isFirstVisit]);
   if (isFirstVisit) {
     return (
       <section id={anchorId} className="wr-history-list wr-history-list--first" aria-labelledby={`${anchorId}-title`}>
-        <h2 id={`${anchorId}-title`}>{t.firstTitle}</h2>
-        <p>{t.firstDeck}</p>
-        <Link className="btn primary" href={en ? "/en/start" : "/start"}>{t.firstAction}</Link>
+        <h2 id={`${anchorId}-title`} tabIndex={arrival ? -1 : undefined}>{t.firstTitle}</h2>
+        {arrival ? nextDesignStep(arrival, locale).map(line=><p key={line}>{line}</p>) : <p>{t.firstDeck}</p>}
+        {arrival && <button type="button" className="btn primary" onClick={() => returnToAnalysis(arrival)}>
+          {arrival.status==="multiple" ? (en ? "View Holm comparisons" : "그룹별 Holm 비교 보기")
+            : arrival.toolId==="5-4" ? (en ? "Return to A/B results" : "A/B 결과로 돌아가기")
+            : arrival.toolId==="9-6" ? (en ? "Return to creative results" : "소재 분석으로 돌아가기")
+            : en ? "Return to incrementality analysis" : "증분 분석으로 돌아가기"}
+        </button>}
+        {!(["5-4","9-6"].includes(arrival?.toolId)) && <Link className={arrival ? "btn ghost" : "btn primary"} href={en ? "/en/start" : "/start"}>{t.firstAction}</Link>}
       </section>
     );
   }
 
   return (
     <section id={anchorId} className="wr-history-list" aria-labelledby={`${anchorId}-title`}>
-      <h2 id={`${anchorId}-title`}>{t.title}</h2>
+      <h2 id={`${anchorId}-title`} tabIndex={arrival ? -1 : undefined}>{t.title}</h2>
       {!isSample && <button type="button" className="btn" aria-haspopup="dialog" onClick={() => { if (confirmReviewExit(activeProjectId, locale)) { setToolFilter(""); setOpenId(""); window.history.replaceState(null, "", "#wr-history"); setEditorOpen(true); } }}>{en ? "Review / export device records" : "기기 기록 검토·내보내기"}</button>}
       {!editorOpen && <label className="wr-field">{en ? "Review timing" : "검토 시점"}<select value={statusFilter} onChange={event => { if (confirmReviewExit(activeProjectId, locale)) { setStatusFilter(event.target.value); setOpenId(""); window.history.replaceState(null, "", "#wr-history"); } }}><option value="all">{en ? "All decisions" : "전체 결정"}</option><option value="due">{en ? "Review now" : "지금 검토"}</option><option value="upcoming">{en ? "Awaiting results" : "결과 대기"}</option><option value="reviewed">{en ? "Reviewed / closed" : "검토 완료·종료"}</option></select></label>}
       {!isSample && toolFilter && <button className="btn" onClick={() => setToolFilter("")}>{en ? "Show decisions from all tools" : "모든 도구의 결정 보기"}</button>}

@@ -197,7 +197,7 @@ export function resolvePvmCopy(domain) {
 export const ELEMENT_COPY = {
   demoGroup: "content_attr",
   guideToolId: "9-1",
-  heroQ: "어떤 제작 요소가 성과를 끌어올리나?",
+  heroQ: "어떤 제작 요소가 성과와 연관되나요?",
   heroSub:
     "콘텐츠 여러 편의 제작 속성과 성과(CTR·조회수)를 함께 놓고, 성과와 유의하게 연관된 요소를 다변량 회귀로 가려냈어요.",
   outcomeLabel: "성과 지표 (CTR·조회수 등)",

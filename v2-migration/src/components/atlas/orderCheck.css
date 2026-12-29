@@ -1,0 +1,24 @@
+.atlasDesk .dcReview{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,72px);padding:24px 0 26px;align-items:center}
+.atlasDesk .dcReview h1{font-size:clamp(28px,3.1vw,44px);margin-top:14px;line-height:1.25}
+.dcReview .dcTarget{font-size:16px;color:var(--blue);overflow-wrap:anywhere}
+.dcReview .dcTotals{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0 2px}
+.atlasDesk .dcBusiness{background:white;border:1px solid var(--line);padding:22px;border-radius:16px}
+.atlasDesk .dcBusiness p,.atlasDesk .dcOrder p{margin-top:8px;font-size:15px;color:var(--sage)}
+.atlasDesk .dcFields{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 6px}
+.atlasDesk .dcFields label{font-size:14px;font-weight:600;flex:1 1 145px}
+.atlasDesk .dcFields input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:7px;margin-top:4px;min-height:44px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+.atlasDesk .dcFields [aria-invalid=true]{border-color:var(--fall)}
+.atlasDesk .dcFields [role=alert]{color:var(--fall);display:block}
+.atlasDesk .dcResult{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-top:10px;border-top:1px solid var(--line);padding:10px 0 4px;gap:7px}
+.atlasDesk .dcResult strong{font-size:23px;color:var(--green)}
+.atlasDesk .dcResult[data-effect=under] strong{color:var(--fall)}
+.atlasDesk :is(.dcConfirm,.dcOrder) summary{cursor:pointer;min-height:44px;color:var(--blue);padding:12px 0;font-size:15px;font-weight:600}
+.atlasDesk .dcOrder{margin-top:16px;border-top:1px solid var(--line)}
+.atlasDesk .dcConfirm{border-top:1px solid var(--line);margin-top:14px}
+@media(max-width:800px){
+ .atlasDesk .dcReview{grid-template-columns:1fr;gap:10px;padding-top:10px}
+ .atlasDesk .dcReview h1{margin-top:7px}
+ .atlasDesk .dcBusiness{padding:15px}
+ .atlasDesk .dcReview h2{font-size:18px}
+ .atlasDesk .dcTotals{margin-top:10px;font-size:15px}
+}

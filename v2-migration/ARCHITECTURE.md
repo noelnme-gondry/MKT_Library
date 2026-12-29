@@ -1,8 +1,17 @@
 # V2 CODE MAP — 어디에 무엇이 있는가
 
-> 목적: 최소 토큰, 즉시 파일 탐색. 설명 최소, **경로 매핑** 집중.
-> 규칙·함정·레시피는 루트 `../AGENTS.md`(정경). 이 파일은 "어디에 있나"만 답한다.
+> 경로 매핑 전용. 규칙·함정·레시피는 [루트 지침](../AGENTS.md) 참조.
 > **새 도구·엔진·경로·상태 슬라이스를 추가/이동/삭제하면 같은 작업에서 이 파일도 갱신**(AGENTS.md §15).
+
+<a id="atlas-v2"></a>
+## 로컬 Playbook V2 · Atlas
+
+- 진입 · `src/components/RootDocument.jsx` → `guided/Preview.jsx` → `atlas/Workspace.jsx`. 글은 `blog/BlogConversionEntry.jsx`와 `atlas/Scout.jsx`. 이하 화면은 `src/components/atlas/` 기준.
+- 홈 · `DecisionLab.jsx` → `TopicCases.jsx`·`topicRoutes.js`·`CustomerJourney.jsx`. 예시 계산은 `funnelCase.js`·`returnCohorts.js`·`decisionModel.js`. 파일은 `TopicIntake.jsx`·`IntakeSlot.js` → `../CsvUploader.jsx`.
+- 진단 · `ExportView.jsx`·`DiscoveryPanel.jsx` → `exportModel.js`·`reportDiscovery.js`. 상세는 `Deep.jsx`·`Lens.jsx`·`nextLook.js`. 도구 연결은 `ReportFlow.jsx`·`ReportEvidence.jsx`·`joinModel.js`.
+- 차트 · `../ds/ResultActionCard.jsx` → `Explorer.jsx`·`visualModel.js`·`ChartSurface.jsx`. 시행·비교는 `Weeks.jsx`·`../guided/Journal.jsx`·`../../lib/weeklyLoop.js`. 모니터는 `../guided/MonitorDesk.jsx`·`../../lib/spendMonitor.js`.
+- 예산 목표 · `../tools/BudgetAllocation.jsx`의 두 안 → `../ds/ResultActionCard.jsx` → `useInstallGoal.js`·`installGoal.js`. 그래프와 주간 보고서가 같은 비교를 사용한다. 보고서 초안은 `../../lib/reports/draftBlocks.js`를 따른다.
+- [작업 기준](../docs/harness/playbook-v2.md) · 별도 로컬 HTML 조립은 `build/atlas/pack.cjs`, 검수는 `build/atlas/paths/`. 두 경로 모두 Git 제외.
 
 ## 고객·실험·커머스 확장 (2026-10-21)
 

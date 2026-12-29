@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import ModalDialog from "@/components/ds/ModalDialog";
+import ModalDialog, { ModalTitle } from "@/components/ds/ModalDialog";
 
 function DialogHarness() {
   const [open, setOpen] = useState(false);
@@ -18,6 +18,18 @@ function DialogHarness() {
 }
 
 describe("ModalDialog", () => {
+  it("uses one visible heading as its accessible name",()=>{
+    render(<ModalDialog open hasVisibleTitle><ModalTitle>Review design</ModalTitle></ModalDialog>);
+    const dialog=screen.getByRole("dialog",{name:"Review design"});
+    const heading=screen.getByRole("heading",{name:"Review design"});
+    expect(dialog.querySelectorAll("h2")).toHaveLength(1);
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(heading.id).toBeTruthy();
+  });
+  it("keeps existing caller-provided label references",()=>{
+    render(<ModalDialog open ariaLabelledBy="external-title"><span id="external-title">From another label</span></ModalDialog>);
+    expect(screen.getByRole("dialog",{name:"From another label"})).toBeTruthy();
+  });
   it("portals, names, focuses, locks scroll, closes with Escape, and returns focus", async () => {
     render(<DialogHarness />);
     const trigger = screen.getByRole("button", { name: "Open dialog" });

@@ -318,19 +318,34 @@ export function ResultVifThreshold({ visualization, locale, fallback = null }) {
 }
 
 /** 9-6 소재 상태: 전체 소재를 상태별로 나눈 띠 하나. */
-export function ResultStatusShare({ visualization, locale, fallback = null }) {
+export function ResultStatusShare({ visualization, locale, statusGroups, fallback = null }) {
+  const [group,setGroup]=useState(null);
+  const [limit,setLimit]=useState(8);
+  const toggle=index=>{setLimit(8);setGroup(group===index?null:index);};
   const x = visualization.options?.x || "status";
   const y = visualization.options?.y || "count";
   const rows = (visualization.data || []).map((row) => ({ label: row[x], count: finite(Number(row[y])) || 0, tone: row.tone || "flat" }));
   const total = sum(rows.map((row) => row.count));
   if (!(total > 0)) return fallback;
   return <figure className="result-chart result-share" aria-label={visualization.question}>
-    <div className="result-share__bar" aria-hidden="true">
+    {statusGroups?<div className="result-share__bar result-share__picker">
+      {rows.map((row,i)=>row.count>0&&<button type="button" key={row.label} aria-label={row.label+" · "+row.count}
+        data-tone={row.tone} aria-pressed={group===i} onClick={()=>toggle(i)} style={{flexBasis:(row.count/total*100)+"%"}}><i aria-hidden="true" style={{"--share-size":(row.count/total*100)+"%"}}/></button>)}
+    </div>:<div className="result-share__bar" aria-hidden="true">
       {rows.filter((row) => row.count > 0).map((row) => <i key={row.label} data-tone={row.tone} style={{ "--share-size": `${(row.count / total) * 100}%` }} />)}
-    </div>
+    </div>}
     <ul className="tnum">
-      {rows.map((row) => <li key={row.label}><i data-tone={row.tone} /><span>{row.label}</span><b>{fmtNum(row.count)}{tr(locale, "개", "")}</b></li>)}
+      {rows.map((row,i) => <li key={row.label}><i data-tone={row.tone} />
+      {statusGroups&&row.count>0?<button type="button" className="share-inspect" aria-expanded={group===i} onClick={()=>toggle(i)}>{row.label} ▾</button>:<span>{row.label}</span>}<b>{fmtNum(row.count)}{tr(locale, "개", "")}</b></li>)}
     </ul>
+    {statusGroups?.[group]?.length>0&&<div className="share-scope" data-figure-skip="">
+      <strong role="status">{rows[group].label} · {rows[group].count}</strong>
+      <div>{statusGroups[group].slice(0,limit).map((entry,i)=><div key={i}>
+        <b>{entry.creative_id}</b> <span>{entry.lifespanDays??"—"}{tr(locale,"일 관측"," days observed")}</span>
+        {group!==3&&[entry.peakValue,entry.currentValue].every(Number.isFinite)&&<span>{tr(locale,"최고 → 현재","Peak → current")} {(entry.peakValue*100).toFixed(2)}% → {(entry.currentValue*100).toFixed(2)}%</span>}
+      </div>)}</div>
+      {limit<rows[group].count&&<button type="button" className="btn ghost" onClick={()=>setLimit(limit+20)}>{tr(locale,"더 보기","More")}</button>}
+    </div>}
     <figcaption>{tr(locale, `전체 소재 ${fmtNum(total)}개`, `${fmtNum(total)} creatives in total`)}</figcaption>
   </figure>;
 }
@@ -402,7 +417,7 @@ export const RESULT_CHART_VARIANTS = Object.freeze({
 /** 도구 화면의 결론 카드 바로 아래에 두는 핵심 그림. 결과 작업대와 같은 사양(`lib/assistant/coreFigures`)과
  *  같은 그림을 써서, 결과 화면에서 도구로 들어가도 같은 분석이 같은 모양으로 보인다. 그릴 값이 없으면 아무것도 그리지 않는다.
  *  `downloadName`을 주면 제목 줄에 PNG 받기(Pro)가 붙는다 — 캔버스 차트를 걷어낸 자리의 다운로드를 잇는다. */
-export function ToolCoreFigure({ figure, locale = "ko", currency = "KRW", downloadName = null, embedded = false }) {
+export function ToolCoreFigure({ figure, statusGroups, locale = "ko", currency = "KRW", downloadName = null, embedded = false }) {
   const holderRef = useRef(null);
   const Chart = figure && RESULT_CHART_VARIANTS[figure.options?.variant];
   if (!Chart || !figure.data?.length) return null;
@@ -413,6 +428,6 @@ export function ToolCoreFigure({ figure, locale = "ko", currency = "KRW", downlo
       <Heading className="section-title" id={`${headingId}-title`}>{figure.question}</Heading>
       {downloadName && <FigurePngButton target={() => holderRef.current?.querySelector(".result-chart")} fileName={downloadName} locale={locale} title={figure.question} />}
     </div>
-    <div ref={holderRef}><Chart visualization={figure} locale={locale} currency={currency} /></div>
+    <div ref={holderRef}><Chart statusGroups={statusGroups} visualization={figure} locale={locale} currency={currency} /></div>
   </section>;
 }

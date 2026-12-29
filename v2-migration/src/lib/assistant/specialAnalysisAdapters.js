@@ -5,8 +5,6 @@ import {
   decomposeStoreConversion,
   storeFunnel,
 } from "@/utils/asoStoreMath";
-import { CREATIVE_FATIGUE, CREATIVE_STATS } from "@/utils/creativeMath";
-import { CREATIVE_CONFIG } from "@/utils/creativeConfig";
 import { buildCreativeQuickSummary } from "@/lib/analysis-results/creativeQuickSummary";
 
 import { ANALYSIS_RESULT_STATUS, createAnalysisResult } from "./analysisResultContract";
@@ -163,19 +161,10 @@ function asoStoreAdapter(input) {
   });
 }
 
-function validCreativeRows(csvData) {
-  return getMappedRows(csvData).filter((row) => (
-    row.creative_id
-    && row.date
-    && Number(row.impressions) >= 0
-    && Number(row.clicks) >= 0
-  ));
-}
-
 function creativeAdapter(input) {
   const { csvData, inputSignature, mappingSignature, locale } = readInput(input);
   requireSignatures({ inputSignature, mappingSignature });
-  const summary = buildCreativeQuickSummary(csvData);
+  const summary = buildCreativeQuickSummary(csvData,true);
   if (!summary.available) {
     return unavailable({
       toolId: "9-6", inputSignature, mappingSignature, locale,
@@ -184,8 +173,8 @@ function creativeAdapter(input) {
     });
   }
 
-  const fatigue = CREATIVE_STATS.fatigueDetect(validCreativeRows(csvData), "ctr", CREATIVE_CONFIG);
-  const analyzable = fatigue.filter((item) => item.reason == null);
+  const {fatigue,alerts} = summary;
+  const analyzable = fatigue.filter((item) => item.qualityStatus==="reviewable");
   if (!analyzable.length) {
     return unavailable({
       toolId: "9-6", inputSignature, mappingSignature, locale,
@@ -195,9 +184,7 @@ function creativeAdapter(input) {
     });
   }
 
-  const alerts = CREATIVE_FATIGUE.buildAlerts(validCreativeRows(csvData), CREATIVE_CONFIG.fatigueAlert);
-  const alertNowCount = alerts.filter((item) => item.alert).length;
-  const fatiguedCount = fatigue.filter((item) => item.fatigued).length;
+  const {alertNowCount,fatiguedCount} = summary;
   const headline = alertNowCount
     ? tr(locale, `${alertNowCount}개 소재가 현재 교체 경보 기준에 도달했습니다.`, `${alertNowCount} creative(s) currently meet the replacement-alert threshold.`)
     : fatiguedCount
@@ -215,7 +202,8 @@ function creativeAdapter(input) {
       stats: [
         { id: "creative-count", label: tr(locale, "소재 수", "Creative count"), value: summary.creativeCount },
         { id: "fatigued-count", label: tr(locale, "피로 감지", "Fatigue detected"), value: fatiguedCount },
-        { id: "alert-now-count", label: tr(locale, "현재 알림", "Alerting now"), value: alertNowCount },
+        ...(summary.alertCount ? [{ id: "alert-now-count", label: tr(locale, "현재 알림", "Alerting now"), value: alertNowCount }] : []),
+        { id: "alert-assessed", label: tr(locale,"경고 판정 가능","Assessable for alerts"), value: summary.alertCount },
         { id: "analyzable-count", label: tr(locale, "판정 가능", "Analyzable"), value: analyzable.length },
       ],
       action: alertNowCount
@@ -223,7 +211,7 @@ function creativeAdapter(input) {
         : tr(locale, "소재별 추이를 계속 관측하고 충분한 기간이 쌓이면 교체 기준을 다시 점검합니다.", "Keep observing per-creative trends and recheck replacement criteria after more history accumulates."),
       caveats: [tr(locale, "피로도는 관측된 CTR 추세 신호이며, 플랫폼 전달 변화나 소재 자체의 인과 효과를 분리하지 않습니다.", "Fatigue is an observed CTR-trend signal; it does not separate delivery changes from a creative's causal effect.")],
     },
-    visualizations: [creativeStatusFigure({ fatigue, alerts, isReviewable: (item) => item.reason == null, locale })],
+    visualizations: [creativeStatusFigure({ fatigue, alerts, isReviewable: (item) => item.qualityStatus==="reviewable", locale })],
     manifest: {
       engine: "creativeMath.fatigueDetect+buildAlerts",
       status: "COMPLETE",

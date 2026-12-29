@@ -1,14 +1,15 @@
 "use client";
+import { workspaceFileStatus, fileStatusMessage, storagePolicy } from "@/lib/workspace-storage/fileStatus";
 import { useReviewDraftGuard } from "@/lib/project/reviewDraftGuard";
 
-import ModalDialog from "./ModalDialog";
+import ModalDialog, { ModalTitle } from "./ModalDialog";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
 import { trackProductEvent } from "@/lib/analytics";
 import { DECISION_ACTION_KINDS, assessDecisionOutcome, decisionMetricDirection, getDecisionReviewBucket, normalizeDecisionReviewRows, serializeDecisionGuardrails, serializeDecisionReviewCsv, serializeDecisionReviewIcs, toLocalDecisionDate } from "@/lib/decisionReview";
-import { findToolGoal, isRerunGoalMetric, toolDecisionGoals, toolDecisionGuardrails } from "@/lib/decisionGoals";
+import { findToolGoal, HOLDOUT_GOALS, holdoutReviewPrompts, isRerunGoalMetric, toolDecisionGoals, toolDecisionGuardrails } from "@/lib/decisionGoals";
 import { DECISION_REVIEW_OPEN_EVENT } from "@/lib/decisionReviewUi";
 import { latestDecisionDataDate } from "@/lib/decisionComparableActual";
 import { createDecisionComparisonScope } from "@/lib/decisionComparisonScope";
@@ -98,14 +99,12 @@ function formatReviewDate(value, locale) {
 const COPY = {
   ko: {
     summary: "다음 마케팅 프로젝트로 만들기",
+    editorTitle: "실행 계획과 검토일 편집",
     closeEditor: "편집 접기",
     suggestedAction: "추천 행동",
     emptyAction: "결과에서 실행할 행동을 정하세요",
     helper: "현재 결론을 한 가지 행동으로 바꾸고, 검토일에 실제 결과와 배운 점을 이어서 기록하세요.",
-    privacySession: "현재 브라우저 세션에서 도구 간 공유됩니다. 새로고침 뒤에도 보려면 유효한 Pro와 기기 저장 설정이 필요합니다.",
-    privacySaved: "결정 요약과 직접 올린 원본 파일을 이 기기에 마지막 사용 후 90일까지 저장 중입니다. 서버로 전송하지 않으며, 저장 화면에서 언제든 지울 수 있습니다.",
     persistence: "원본 파일과 결정 기록을 이 기기에 저장",
-    persistenceHint: "Pro 이용기간 중 저장한 CSV·XLSX 원본 파일과 결정 기록을 이 브라우저에 마지막 사용 후 90일까지 보관하며 서버로 전송하지 않습니다. 공용 기기라면 켜지 마세요. 끄면 저장본은 제거되고 현재 세션 기록은 유지됩니다.",
     persistenceError: "브라우저 저장소를 사용할 수 없어 저장을 켜지 못했습니다. CSV로 내보내 보관해 주세요.",
     saved: (date) => `결정 저장됨 · 다음 검토 ${date}`,
     persistencePrompt: "다음 주에도 이 결정을 다시 보시겠어요?",
@@ -192,14 +191,12 @@ const COPY = {
   },
   en: {
     summary: "Make it my next marketing project",
+    editorTitle: "Edit action plan and review date",
     closeEditor: "Close editor",
     suggestedAction: "Suggested action",
     emptyAction: "Choose the action to take from this result",
     helper: "Turn this conclusion into one action, then return on the review date to log the outcome and learning.",
-    privacySession: "Shared across tools for this browser session. Active Pro and device storage are required to keep new records after a reload.",
-    privacySaved: "Decision summaries and files you upload directly are stored on this device until 90 days after their last use. Nothing is sent to a server, and you can remove them at any time in Storage.",
     persistence: "Store source files and decision records on this device",
-    persistenceHint: "CSV/XLSX source files and decision records saved while Pro is active stay in this browser until 90 days after their last use and are never sent to a server. Do not enable this on a shared device. Turning it off removes persisted copies while keeping this session's records.",
     persistenceError: "Browser storage is unavailable, so retention could not be enabled. Export a CSV to keep these records.",
     saved: (date) => `Decision saved · next review ${date}`,
     persistencePrompt: "Do you want to return to this decision next week?",
@@ -329,8 +326,21 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
     return stage ? `${normalizedPath}?stage=${stage}` : normalizedPath;
   }, [pathname, searchParams, sourcePath]);
   const [draft, setDraft] = useState(() => createDraft(decisionPrefill, draftDefaults));
+  const rerun = isRerunGoalMetric(draft.goalMetric);
+  const automatic = allowAutomaticComparison && !rerun;
+  const holdoutDraft = Object.values(HOLDOUT_GOALS).includes(decisionPrefill?.goalMetric);
+  const rerunHint = draft.goalMetric===HOLDOUT_GOALS.iroas
+    ? locale==="en" ? "Rerun the holdout with the same revenue window, spend and revenue fields. Record iROAS (×) manually. The efficiency CSV cannot calculate it."
+      : "같은 매출 집계 기간을 적용한 지출·매출 자료로 홀드아웃을 다시 분석하고 iROAS(배)를 직접 기록하세요. 효율 CSV로는 계산할 수 없어요."
+    : draft.goalMetric===HOLDOUT_GOALS.conversions
+      ? locale==="en" ? "Rerun the holdout with comparable group sizes and duration. Record incremental conversions as a count. The efficiency CSV cannot calculate it."
+        : "집단 규모와 기간을 맞춰 홀드아웃을 다시 분석하고 증분 전환 수(건)를 직접 기록하세요. 효율 CSV로는 계산할 수 없어요."
+      : t.goalRerunHint;
   const planTicket = useMemo(() => (draft.comparisonKind === "allocation_plan" ? parseAllocationPlan(draft.allocationPlan) : null), [draft.comparisonKind, draft.allocationPlan]);
   const [isDraftDirty, setIsDraftDirty] = useState(false);
+  // Only explicit edits claim a field, including a deliberate blank. A goal
+  // change can then refresh the other generated fields independently.
+  const userFields = useRef(new Set());
   const [draftBasis, setDraftBasis] = useState(null);
   const evidenceSignature = JSON.stringify([serializeReviewEvidence(analysisEvidence), decisionPrefillKey, activeDataGroup, dashboardFilter, csvData?.currency]);
   const hasChangedBasis = isDraftDirty && draftBasis && (draftBasis.signature !== evidenceSignature || draftBasis.data !== csvData?.canonicalData);
@@ -350,6 +360,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
   useReviewDraftGuard(Object.keys(recordDrafts).length > 0 || isDraftDirty);
   const records = allRecords.filter((record) => record.toolId === toolId).map(record => ({ ...record, ...recordDrafts[record.id] }));
   const isPersistenceEnabled = useAppStore((state) => state.decisionPersistenceEnabled);
+  const fileStatus = useAppStore(workspaceFileStatus);
   const isPersistencePromptSeen = useAppStore((state) => state.decisionPersistencePromptSeen);
   const markPersistencePromptSeen = useAppStore((state) => state.markDecisionPersistencePromptSeen);
   const setDecisionPersistenceEnabled = useAppStore((state) => state.setDecisionPersistenceEnabled);
@@ -393,6 +404,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
     const nextKey = `${toolId}:${decisionPrefillKey}`;
     const hasToolChanged = draftToolId.current !== toolId;
     if (nextKey === appliedPrefillKey.current || (!hasToolChanged && isDraftDirty)) return;
+    userFields.current.clear();
     setDraft(createDraft(decisionPrefill, draftDefaults));
     appliedPrefillKey.current = nextKey;
     draftToolId.current = toolId;
@@ -400,6 +412,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
   }, [decisionPrefill, decisionPrefillKey, draftDefaults, isDraftDirty, toolId]);
 
   const updateDraft = (key, value) => {
+    if (typeof key==="string") userFields.current.add(key);
     if (!isDraftDirty) setDraftBasis({ signature: evidenceSignature, data: csvData?.canonicalData });
     setIsDraftDirty(true);
     setDraft((current) => ({ ...current, ...(typeof key === "object" ? key : { [key]: value }) }));
@@ -458,7 +471,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
       baseline: draft.baseline.trim(),
       baselineDate: draft.baselineDate,
       comparisonWindowDays: draft.comparisonWindowDays,
-      comparisonScope: allowAutomaticComparison ? createDecisionComparisonScope({ dataGroup: activeDataGroup, filter: dashboardFilter,
+      comparisonScope: automatic ? createDecisionComparisonScope({ dataGroup: activeDataGroup, filter: dashboardFilter,
         weeklyReview: activeDataGroup === "efficiency" ? { basis: useAppStore.getState().denomBasis, currency: csvData?.currency } : null }) : null,
       datasetSnapshot: serializeDatasetContinuitySnapshot(buildDatasetContinuitySnapshot(csvData?.canonicalData, {
         dataGroup: activeDataGroup,
@@ -479,6 +492,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
       markPersistencePromptSeen();
       setIsPersistencePromptOpen(true);
     }
+    userFields.current.clear();
     setDraft(createDraft(decisionPrefill, draftDefaults));
     setIsDraftDirty(false);
     appliedPrefillKey.current = `${toolId}:${decisionPrefillKey}`;
@@ -561,8 +575,8 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
         <span className="decision-review__tape-cta">{t.summary}<b aria-hidden="true">→</b></span>
         {records.length > 0 && <em>{records.length}</em>}
       </button>
-      <ModalDialog open={isOpen} onClose={() => setIsOpen(false)} ariaLabel={t.summary} initialFocusRef={actionInputRef} overlayClassName="tutorial-overlay" panelClassName="decision-editor-panel">
-      <header className="decision-editor-header"><h2>{t.summary}</h2><button type="button" className="btn" onClick={() => setIsOpen(false)}>{locale === "en" ? "Close" : "닫기"}</button></header>
+      <ModalDialog open={isOpen} onClose={() => setIsOpen(false)} hasVisibleTitle initialFocusRef={actionInputRef} overlayClassName="tutorial-overlay" panelClassName="decision-editor-panel">
+      <header className="decision-editor-header"><ModalTitle>{t.editorTitle}</ModalTitle><button type="button" className="btn" onClick={() => setIsOpen(false)}>{locale === "en" ? "Close" : "닫기"}</button></header>
       <div className="decision-review__body">
         <p className="decision-review__helper">{t.helper}</p>
         {!allowAutomaticComparison && <p className="decision-review__helper">{locale === "en" ? "This summary is saved for manual review. Bring the next results to My projects and record what changed; no automatic outcome match is promised." : "이 요약은 직접 검토할 결정으로 저장됩니다. 다음 결과를 내 프로젝트에서 확인하고 변화를 기록하세요. 자동 실제값 대조는 제공하지 않습니다."}</p>}
@@ -586,9 +600,9 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
             />
             <span>{t.persistence}</span>
           </label>
-          <small>{t.persistenceHint}</small>
+          <small>{storagePolicy[locale] || storagePolicy.ko}</small>
         </div>
-        <p className="decision-review__privacy">{isPersistenceEnabled ? t.privacySaved : t.privacySession}</p>
+        <p className="decision-review__privacy" aria-live="polite">{fileStatusMessage(fileStatus,locale)}</p>
 
         {draft.conclusion && (
           <div className="decision-review__prefill">
@@ -651,16 +665,22 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
                 value={draft.goalMetric}
                 onChange={(event) => {
                   const option = goalOptions.find((goal) => goal.key === event.target.value);
+                  const original = holdoutDraft && option?.key===decisionPrefill.goalMetric;
+                  const generated = holdoutDraft ? holdoutReviewPrompts(
+                    isRerunGoalMetric(option?.key) ? option.label : "",locale
+                  ) : {};
+                  const prompts = Object.fromEntries(Object.entries(generated).filter(([field])=>!userFields.current.has(field)));
                   updateDraft({
                     reviewPlan: "",
-                    baseline: "",
-                    baselineDate: "",
+                    baseline: original ? decisionPrefill.baseline : "",
+                    baselineDate: original ? decisionPrefill.baselineDate : "",
+                    ...prompts,
                     goalMetric: event.target.value,
                     goalDirection: option?.direction || "",
                     // 원장(ledger)은 `metric`·`targetDirection`을 읽는다. 목표를 바꿀 때
                     // 둘을 같이 옮기지 않으면 화면과 판정이 서로 다른 지표를 말한다.
-                    metric: option ? option.label : draft.metric,
-                    targetDirection: option?.targetDirection || draft.targetDirection,
+                    metric: option ? option.label : holdoutDraft ? "" : draft.metric,
+                    targetDirection: option?.targetDirection || (holdoutDraft ? "" : draft.targetDirection),
                   });
                 }}
               >
@@ -682,8 +702,8 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
               <input value={draft.metric} onChange={(event) => updateDraft("metric", event.target.value)} placeholder={t.metricPlaceholder} />
             </label>
           )}
-          {isRerunGoalMetric(draft.goalMetric) && (
-            <p className="decision-review__hint decision-review__field--wide" role="status">{t.goalRerunHint}</p>
+          {rerun && (
+            <p className="decision-review__hint decision-review__field--wide" role="status">{rerunHint}</p>
           )}
           {guardrailOptions.length > 0 && (
             <fieldset className="decision-review__field decision-review__field--wide decision-review__guardrails">
@@ -728,11 +748,11 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
             <span>{t.baselineDate}</span>
             <input type="date" value={draft.baselineDate} onChange={(event) => updateDraft("baselineDate", event.target.value)} />
           </label>
-          <label className="decision-review__field">
+          {!rerun && <label className="decision-review__field">
             <span>{t.comparisonWindow}</span>
             <input type="number" min="1" max="60" value={draft.comparisonWindowDays} onChange={(event) => updateDraft("comparisonWindowDays", event.target.value)} />
-            {allowAutomaticComparison && <small>{t.comparisonHint}</small>}
-          </label>
+            {automatic && <small>{t.comparisonHint}</small>}
+          </label>}
           <label className="decision-review__field">
             <span>{t.reviewDate}</span>
             <input type="date" value={draft.reviewDate} onChange={(event) => updateDraft("reviewDate", event.target.value)} />
@@ -742,7 +762,7 @@ export default function DecisionReview({ toolId, locale = "ko", decisionPrefill 
             <input value={draft.reviewQuestion} onChange={(event) => updateDraft("reviewQuestion", event.target.value)} placeholder={t.reviewQuestionPlaceholder} />
           </label>
           <section data-information-section="" className="decision-review__field--wide"><header data-information-heading="">{locale === "en" ? "Set a numeric target or experiment design" : "수치 목표·실험 설계 설정"}</header><DecisionPlanFields locale={locale} value={draft.reviewPlan} onChange={value => updateDraft("reviewPlan", value)} /></section>
-          {hasChangedBasis && <div role="alert"><p>{locale === "en" ? "Analysis changed while you were editing. Review the current result before saving; your draft is still here." : "작성 중 분석 근거가 바뀌었습니다. 초안은 유지되어 있으니 현재 결과를 확인한 뒤 저장해 주세요."}</p><button type="button" className="btn" onClick={() => { setDraft(createDraft(decisionPrefill, draftDefaults)); setIsDraftDirty(false); setDraftBasis(null); }}>{locale === "en" ? "Start a new draft from this result" : "현재 결과로 초안 다시 만들기"}</button></div>}
+          {hasChangedBasis && <div role="alert"><p>{locale === "en" ? "Analysis changed while you were editing. Review the current result before saving; your draft is still here." : "작성 중 분석 근거가 바뀌었습니다. 초안은 유지되어 있으니 현재 결과를 확인한 뒤 저장해 주세요."}</p><button type="button" className="btn" onClick={() => { userFields.current.clear(); setDraft(createDraft(decisionPrefill, draftDefaults)); setIsDraftDirty(false); setDraftBasis(null); }}>{locale === "en" ? "Start a new draft from this result" : "현재 결과로 초안 다시 만들기"}</button></div>}
           <button type="button" className="btn primary decision-review__add" disabled={Boolean(hasChangedBasis)} onClick={addRecord}>{t.add}</button>
         </div>
 

@@ -7,6 +7,7 @@ import { decisionDataOrigin, isDemoData } from "@/lib/dataOrigin";
 import { defaultSourceCurrency, documentLocale, normalizeSourceCurrency } from "@/lib/sourceCurrencyPreference";
 import { readStoredTable } from "@/lib/workspace-storage/readTable";
 import { projectStoreActions } from "@/lib/project/storeActions";
+import { collectReportBlock } from "@/lib/reports/draftBlocks";
 import { isNewProjectImport, projectContinuationLocked } from "@/lib/project/continuation";
 import { initializeProjects as initializeProjectRecords, updateProject, readProject } from "@/lib/project/repository";
 import { describeDataSeries, compareDataSeries } from "@/lib/project/dataSeries";
@@ -167,6 +168,7 @@ async function restoreWorkspaceSlice(entry) {
     worksheetName: entry.worksheetName || null,
     workspaceSource: { blob: entry.sourceBlob, kind: entry.sourceKind || "csv", transform: entry.transform, originalFileName: entry.fileName },
     workspacePersistedSource: entry.sourceBlob,
+    workspaceSavedAt: entry.savedAt,
     canonicalData: buildCanonicalDataset({ raw: table.raw, headers: table.headers, mapping }),
     mappedRows: buildLegacyRows({ raw: table.raw, legacyMapping: mapping, semanticBindings: mappingBindingsV2, toolId }),
     mappingBindingsV2,
@@ -765,8 +767,15 @@ export const useAppStore = create(persist((set, get) => ({
       // localStorage의 결정 요약은 partialize 조건이 제거하는 반면, 원본 파일은
       // 별도 IndexedDB에 있다. 둘을 같은 선택에서 함께 지워야 "저장 끄기"가
       // 실제로 사생활 통제가 된다. 현재 세션 기록은 의도적으로 남긴다.
-      clearWorkspaceDatasets().catch(() => {});
-      set({ workspaceDatasetSummaries: [], projects: [], eventMarkers: [], workspaceStorageError: null });
+      clearWorkspaceDatasets().catch(error => set({workspaceStorageError:error?.code || "WORKSPACE_STORAGE_UNKNOWN"}));
+      set(state=>{
+        const forget = data => data?.workspaceWrite || data?.workspacePersistedSource
+          ? {...data,workspaceWrite:null,workspacePersistedSource:null,workspaceSavedAt:null} : data;
+        const csvGroups = Object.fromEntries(Object.entries(state.csvGroups).map(([group,data])=>[group,forget(data)]));
+        const csvData = state.csvData===state.csvGroups[state.activeDataGroup] ? csvGroups[state.activeDataGroup] : forget(state.csvData);
+        return {csvGroups,csvData,
+          workspaceDatasetSummaries: [], projects: [], eventMarkers: [], workspaceStorageError: null};
+      });
     }
     return true;
   },
@@ -878,7 +887,7 @@ export const useAppStore = create(persist((set, get) => ({
   addReportBlock: (block) => set((state) => ({
     reportDraft: {
       ...state.reportDraft,
-      blocks: [...state.reportDraft.blocks.filter((item) => item.id !== block.id), block],
+      blocks: collectReportBlock(state.reportDraft.blocks, block),
     },
   })),
   removeReportBlock: (id) => set((state) => ({
@@ -1147,12 +1156,17 @@ export const useAppStore = create(persist((set, get) => ({
     if (source?.blob instanceof Blob && data?.raw?.length && data.importSource !== "demo" && get().decisionPersistenceEnabled === true && hasPaidAccess(get().entitlement)) {
       const series = describeDataSeries(data, group);
       const previous = get().workspaceDatasetSummaries.find(entry => entry.group === group)?.series;
+      // Memory-only identity. A replaced file, project switch or disabled
+      // preference invalidates the result of this particular write.
+      const attempt={status:"pending"};
+      const current=state=>state.activeProjectId===projectId && state.decisionPersistenceEnabled &&
+        state.csvGroups[group]?.workspaceWrite===attempt && state.csvGroups[group]?.workspaceSource?.blob===source.blob;
       set(state => {
-        const slice = { ...state.csvGroups[group], dataContinuity: compareDataSeries(previous, series), dataSeries: series };
+        const slice = { ...state.csvGroups[group], workspaceWrite:attempt, dataContinuity: compareDataSeries(previous, series), dataSeries: series };
         return { ...(state.activeDataGroup === group ? { csvData: slice } : {}), csvGroups: { ...state.csvGroups, [group]: slice } };
       });
       return saveWorkspaceDataset({
-        projectId, series, entitlement: get().entitlement, shouldSave: () => hasPaidAccess(get().entitlement) && get().decisionPersistenceEnabled && !get().projectSwitching && get().activeProjectId === projectId && get().csvGroups[group]?.raw === data.raw,
+        projectId, series, entitlement: get().entitlement, shouldSave: () => current(get()) && hasPaidAccess(get().entitlement) && !get().projectSwitching && get().csvGroups[group]?.raw === data.raw,
         group,
         fileName: data.fileName,
         sourceBlob: source.blob,
@@ -1163,18 +1177,29 @@ export const useAppStore = create(persist((set, get) => ({
         mapping: data.mapping,
         mappingBindingsV2: data.mappingBindingsV2,
         worksheetName: data.worksheetName,
-      }).then((saved) => { get().refreshProjects(); set((state) => {
-        if (state.activeProjectId !== projectId) return {};
-        const slice = state.csvGroups[group];
-        const currentSource = slice?.workspaceSource?.blob === source.blob;
-        const storedSlice = currentSource ? { ...slice, workspacePersistedSource: source.blob } : slice;
-        return {
-          csvGroups: { ...state.csvGroups, [group]: storedSlice },
-          ...(state.activeDataGroup === group ? { csvData: storedSlice } : {}),
-          workspaceDatasetSummaries: [saved, ...state.workspaceDatasetSummaries.filter((entry) => entry.group !== saved.group)],
-          workspaceStorageError: null,
-        };
-      }); return true; }).catch((error) => { set({ workspaceStorageError: error?.code || "WORKSPACE_STORAGE_UNKNOWN" }); return false; });
+      }).then((saved) => {
+        if (!current(get())) return false;
+        get().refreshProjects();
+        set((state) => {
+          const slice = state.csvGroups[group];
+          const storedSlice = { ...slice, workspaceWrite:null, workspacePersistedSource:source.blob, workspaceSavedAt:saved.savedAt };
+          return {
+            csvGroups: { ...state.csvGroups, [group]: storedSlice },
+            ...(state.activeDataGroup === group ? { csvData: storedSlice } : {}),
+            workspaceDatasetSummaries: [saved, ...state.workspaceDatasetSummaries.filter((entry) => entry.group !== saved.group)],
+            workspaceStorageError: null,
+          };
+        });
+        return true;
+      }).catch((error) => {
+        if (!current(get())) return false;
+        set(state=>{
+          const slice={...state.csvGroups[group],workspaceWrite:{status:"failed"}};
+          return {csvGroups:{...state.csvGroups,[group]:slice},...(state.activeDataGroup===group ? {csvData:slice}:{}),
+            workspaceStorageError:error?.code || "WORKSPACE_STORAGE_UNKNOWN"};
+        });
+        return false;
+      });
     }
   },
   // 결과 허브에서 "같은 데이터로 상세 분석"을 고르면 대상 그룹에만 재매핑된 사본을

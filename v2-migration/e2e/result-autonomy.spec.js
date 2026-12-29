@@ -456,9 +456,18 @@ for (const locale of ["ko", "en"]) {
     const canvas = page.locator(".scale-decision-map__canvas canvas");
     await expect(canvas).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__mapText.filter(t => t.text.startsWith("₩")).length)).toBeGreaterThan(1);
-    const canvasBox = await canvas.boundingBox();
-    for (const position of ["topLeft", "topRight", "bottomLeft", "bottomRight"]) {
-      const box = await page.locator(`.scale-decision-map__quadrant.is-${position}`).boundingBox();
+    // Compare the four captions and canvas in the same layout frame. Asynchronous
+    // content above the plot can shift the entire grid between locator calls.
+    const { canvasBox, captions } = await canvas.evaluate(node => {
+      const plot = node.closest(".scale-decision-map__plot");
+      const captions = ["topLeft", "topRight", "bottomLeft", "bottomRight"].map(position => {
+        const label = plot.querySelector(`.scale-decision-map__quadrant.is-${position}`);
+        return { position, box: label.getBoundingClientRect().toJSON() };
+      });
+      return { canvasBox: node.getBoundingClientRect().toJSON(), captions };
+    });
+    for (const { position, box } of captions) {
+      expect(box.height).toBeGreaterThan(0);
       if (position.startsWith("top")) expect(box.y + box.height).toBeLessThanOrEqual(canvasBox.y);
       else expect(box.y).toBeGreaterThanOrEqual(canvasBox.y + canvasBox.height);
     }

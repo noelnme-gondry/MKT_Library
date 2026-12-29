@@ -1,0 +1,97 @@
+.atlasApp .flScene.rdPanel{padding-bottom:21px}
+.atlasApp .xp .rdPanel{grid-template-areas:"copy graph" "actions graph";padding:12px 0 23px}
+.atlasApp .rdPanel .flCopy h1{font-size:clamp(33px,3.45vw,51px);line-height:1.23;margin:0}
+.atlasApp .rdPanel .flCopy p{font-size:clamp(16px,1.34vw,19px);line-height:1.53;overflow-wrap:anywhere}
+.rdCap,.rdOrigin,.rdAxis,.rdNames,.rdMeasure .rdValue,.rdFoot,.rdRaw>div{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.rdCap,.rdNames,.rdOrigin,.rdRaw>div{flex-wrap:wrap}
+.rdCap{padding-bottom:18px;border-bottom:1px solid var(--line)}
+.rdCap b{font-size:17px;overflow-wrap:anywhere}
+.rdOrigin{justify-content:flex-end;padding:0 0 14px;gap:4px 19px}
+.atlasApp .rdOrigin small{font-size:13px}
+.atlasApp .rdOrigin button{color:var(--blue);font-size:14px}
+.atlasApp .rdPanel [data-a]{color:var(--green);fill:currentColor}
+.atlasApp .rdPanel [data-a=true]{color:var(--blue)}
+.atlasApp .rdRank{padding:21px 0 0}
+.rdAxis{font-size:14px;color:var(--sage)}
+.rdSlopes{display:grid;grid-template-columns:minmax(0,30%) minmax(0,40%) minmax(0,30%);align-items:stretch;margin:9px 0 15px}
+.rdSlopes>span{display:grid;align-content:space-between;grid-template-columns:minmax(0,1fr)}
+.rdSlopes>span:last-child{text-align:right}
+.rdSlopes svg{display:block;height:166px;width:100%;align-self:center;overflow:visible}
+.rdSlopes svg path{fill:none;stroke-linecap:round}
+.rdEnd{display:block;line-height:1.16;letter-spacing:-.025em}
+.rdEnd>span{font-size:16px;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-bottom:4px}
+.rdEnd b{display:block;font-size:clamp(23px,2.05vw,32px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.rdFoot{font-size:14px;color:var(--sage);justify-content:center;min-height:30px}
+.atlasApp .rdRank:is(:hover,:focus-visible) .rdFoot{color:var(--blue)}
+.atlasApp .rdDetails{padding-top:13px}
+.rdNames{justify-content:start;gap:4px 16px}
+.rdNames span{max-width:100%;font-weight:600;font-size:14px;display:inline-flex;align-items:baseline;gap:6px;overflow-wrap:anywhere}
+.rdNames span:before{content:"";width:9px;height:9px;background:currentColor;border-radius:2px;flex:none}
+.rdMeasure{display:grid;grid-template-columns:minmax(90px,29%) 1fr;align-items:center;column-gap:14px;padding:6px 0}
+.rdMeasure+.rdMeasure{border-top:1px solid var(--line)}
+.rdMeasure>span{grid-row:span 2;font-size:15px;font-weight:600}
+.atlasApp .rdPanel .rdMeasure .rdValue{display:grid;grid-template-columns:minmax(0,1fr) minmax(8ch,auto);gap:10px;text-align:right;min-height:44px;font-size:16px;border-radius:4px}
+.rdMeasure i{height:11px;display:block;background:#edf2f5;border-radius:2px}
+.rdMeasure i i{background:currentColor}
+.rdMeasure button:hover b{text-decoration:underline}
+.rdDetails small{display:block;margin-top:5px}
+.atlasApp .rdPanel .flTabs{gap:12px}
+.atlasApp .rdLimit{padding-bottom:10px}
+.atlasApp .rdLimit p{color:var(--sage)}
+.rdLimit small{display:block}
+.rdRaw{display:grid;gap:5px;border-bottom:1px solid var(--line);margin-bottom:18px;padding-bottom:12px}
+.rdRaw>div{justify-content:start;max-height:156px;overflow:auto;padding:3px}
+.atlasApp .rdRaw .textBtn{padding:4px 7px;font-size:14px}
+.atlasApp .rdRaw [aria-pressed=true]{background:var(--mint);border-radius:6px}
+.rdWeek{display:grid;gap:4px;font-size:16px}
+@media(prefers-reduced-motion:no-preference){
+ .rdSlopes path{stroke-dasharray:360;animation:rdDraw .48s ease-out}
+ @keyframes rdDraw{from{stroke-dashoffset:360}to{stroke-dashoffset:0}}
+ .rdMeasure i i{transform-origin:left;animation:flGrow .32s ease-out}
+}
+@media(max-width:880px){
+ .atlasApp .xp .flScene.rdPanel{grid-template-areas:"copy" "graph" "actions";grid-template-columns:minmax(0,1fr)}
+ .atlasApp .flScene.rdPanel{padding-bottom:6px}
+ .atlasApp .rdPanel .flCopy h1{font-size:clamp(26px,7.45vw,39px)}
+ .atlasApp .rdPanel .flCopy p{font-size:16px;line-height:1.4;margin-top:8px}
+ .rdOrigin{margin:auto;max-width:580px;justify-content:space-between}
+ .atlasApp .rdPanel .flActions .primary{width:auto}
+ .rdCap{padding-bottom:10px}
+ .rdSlopes svg{height:129px}
+ .rdSlopes{margin:7px 0}
+ .rdAxis{font-size:13px}
+ .rdEnd>span{font-size:14px}
+ .rdEnd b{font-size:22px}
+ .rdMeasure{column-gap:9px}
+ .rdMeasure>span,.rdMeasure .rdValue b{font-size:14px}
+}
+@media(max-width:500px){
+ .atlasApp .rdOrigin small,.atlasApp .rdOrigin button,.atlasApp .rdCap small,.atlasApp .rdPanel .flTabs>span,.atlasApp .rdDetails small{font-size:12px}
+ .rdCap b{font-size:14px}
+ .rdCap{gap:3px 9px}
+ .atlasApp .rdPanel .flTabs button{padding:5px 11px}
+ .atlasApp .rdRank{padding-top:9px}
+ .rdFoot{min-height:22px;font-size:13px}
+ .rdSlopes{grid-template-columns:32% 36% 32%}
+ .rdSlopes svg{height:117px}
+ .rdEnd b{font-size:clamp(18px,5vw,22px)}
+ .atlasApp .rdPanel .rdMeasure .rdValue{min-height:44px;font-size:14px}
+ .rdMeasure{padding:1px 0;grid-template-columns:minmax(62px,26%) 1fr}
+ .rdMeasure i{height:8px}
+ .rdNames span{font-size:13px}
+ .rdWeek{font-size:14px}
+}
+@media(max-width:370px){
+ .atlasApp .rdPanel .flCopy p{font-size:14px}
+ .atlasApp .rdPanel .flTabs{gap:6px}
+ .atlasApp .rdPanel .flTabs button{padding:5px 9px}
+ .rdCap{padding-bottom:6px}
+ .rdSlopes svg{height:106px}
+ .rdEnd b{font-size:17px}
+}
+.atlasApp .scTotal [data-ad-finding] button{gap:10px;overflow-wrap:anywhere;text-align:left}
+.atlasApp .scTotal [data-ad-finding] button b{max-width:53%;text-align:right}
+.atlasApp .rdValue b,.atlasApp .rdLimit h1,.atlasApp .rdLimit p{overflow-wrap:anywhere}
+.atlasApp .rdPanel button.rdValue:is(:hover,:focus-visible){background:#f6f8fc}
+.atlasApp .rdPanel .rdMeasure .rdValue{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+.atlasApp .rdScope{display:block;overflow-wrap:anywhere;font-size:14px;margin-top:8px;color:var(--sage)}

@@ -4,6 +4,9 @@ import { getToolGuide } from "@/utils/toolGuide";
 import { buildDataQualityReport } from "@/lib/data-import/buildDataQualityReport";
 import { buildVifSpendPanel } from "./vifReadiness";
 import { deriveStatisticalStatus } from "./statisticalStatus";
+import { reviewExperimentRows, describeExperimentIssues } from "@/lib/experimentReadout";
+import { isDemoData } from "@/lib/dataOrigin";
+import { mapRowsToStandard } from "@/utils/mappedRows";
 
 // 5-18 서브도구는 같은 주간 패널 매핑 계약을 공유한다. 화면별 계산 가능 수준은
 // 각 엔진이 더 엄격하게 판정하지만, 공용 업로더의 최소 컬럼·기간 게이트 자체가
@@ -25,7 +28,7 @@ export const ANALYSIS_CONTRACTS = {
   // 예산 배분은 단일 채널이면 배분 비교 자체가 불가능하다. 다만 현재 성과 읽기는
   // 유효하므로 차단 대신 주의로 남긴다.
   "5-3": { minRows: 8, minPeriods: 7, minEntities: 2, minEntityActivePeriods: 4, minEntitySpendCv: 0.03, entityFields: ["channel", "campaign_name"], spendKeys: ["cost"], resultKeys: ["installs", "actions"], priority: 4 },
-  "5-4": { minRows: 2, minPeriods: 0, priority: 5 },
+  "5-4": { minRows: 2, minPeriods: 0, rawEngineValidation: true, priority: 5 },
   // MMM은 12~51주를 탐색용으로 열어 두되, 예산 의사결정에 쓸 만한 상태는 52주부터다.
   // 추천은 매핑 허브가 아니라 실제 분석(기여 분해)을 가리킨다 — 허브는 목록에 없다.
   "5-18-trend": { ...RESPONSE_PANEL_BASE_CONTRACT, priority: 4 },
@@ -252,14 +255,18 @@ function defaultRecommendationReason({ toolId, periodCount, entityCoverage, loca
   return reasons[toolId] || null;
 }
 
-export function evaluateEligibility({ mapping = {}, canonicalData, toolId, diagnosis, locale = "ko", mappingContract = null }) {
+export function evaluateEligibility({ mapping = {}, canonicalData, toolId, diagnosis, locale = "ko", mappingContract = null, source = null }) {
   const contract = ANALYSIS_CONTRACTS[toolId] || { minRows: 1, minPeriods: 0, priority: 99 };
   const records = canonicalData?.records || [];
   const mapped = new Set(Object.values(mapping).filter((field) => field && field !== "__ignore__"));
   const required = TOOL_REQUIRED_FIELDS[toolId] || [];
   const requiredKeys = new Set(required.flatMap((field) => typeof field === "string" ? [field] : field?.oneOf || []));
   const missing = missingFields(required, mapped);
-  const metricKeys = requiredMetricKeys(required, mapped, records);
+  // Control/Test is a label. A zero conversion count is a valid observation.
+  // Only the denominator is subject to the generic all-zero quality warning.
+  // The brand campaign on/off column is a categorical assignment, not an outcome.
+  const metricKeys = toolId === "5-4" ? ["denominator"] : requiredMetricKeys(required, mapped, records)
+    .filter(key => toolId !== "5-24" || key !== "campaign_on");
   const quality = buildDataQualityReport(canonicalData, { metricKeys, requiresDate: analysisRequiresDate(toolId) });
   const vifPanel = toolId === "5-25" ? buildVifSpendPanel(records.map((record) => ({
     date: record.date,
@@ -308,6 +315,15 @@ export function evaluateEligibility({ mapping = {}, canonicalData, toolId, diagn
     reasons.push(`최소 ${contract.minRows}행 필요 (현재 ${records.length}행)`);
     blockers.push({ code: "min_rows", required: contract.minRows, current: records.length });
   }
+  if (toolId === "5-4" && !blockers.length) {
+    const rows = source?.mappedRows ?? (source?.raw?.length ? mapRowsToStandard(source.raw, mapping)
+      : records.map(record => ({ ...record.metrics, ...record.dimensions, date: record.date })));
+    const checked = reviewExperimentRows(rows, { raw: source?.raw, mapping }, isDemoData(source));
+    if (checked.issues) {
+      reasons.push(describeExperimentIssues(checked, locale));
+      blockers.push({ code: "invalid_experiment", fields: [...new Set(checked.issues.map(issue => issue.field))] });
+    }
+  }
   const hasTooFewPeriods = requiredPeriodCount > 0 && eligiblePeriodCount < requiredPeriodCount;
   if (hasTooFewPeriods) {
     reasons.push(`최소 ${requiredPeriodCount}개 기간 필요 (현재 ${eligiblePeriodCount}개 기간)`);
@@ -335,7 +351,7 @@ export function evaluateEligibility({ mapping = {}, canonicalData, toolId, diagn
     reasons.push(`지출이 변한 채널 또는 캠페인 최소 2개 필요 (현재 ${vifPanel.variableEntityIndices.length}개)`);
     blockers.push({ code: "insufficient_variation", required: 2, current: vifPanel.variableEntityIndices.length });
   }
-  const isBlocked = Boolean(foreignGrainGuide) || missing.length || hasMappingConflict || hasRequiredMappingConfirmation || records.length < contract.minRows || hasTooFewPeriods || hasTooFewEntities || hasInsufficientVifVariation || unusableMetrics.length;
+  const isBlocked = blockers.length > 0;
   let confidenceTier = "standard";
   if (!isBlocked && toolId === "5-18-mmm") {
     const mmm = evaluateMmmConfidence(records, quality, contract, locale);

@@ -95,3 +95,20 @@ it("merges against transaction-current history when two tabs check adjacent file
   await vi.waitFor(async () => expect((await readProject()).performanceAlerts[0].history).toHaveLength(21));
   stopA(); stopB();
 });
+
+it("does not feed a report selection into a project-wide alert", async () => {
+  const csv = data();
+  await save(ruleFor(csv));
+  await useAppStore.getState().refreshProjects();
+  const state = useAppStore.getState();
+  state.setCurrentRouteId("5-31");
+  state.setCsvData({ ...csv, reportSubset: true });
+  state.setGroupAnalyzed("5-31");
+  const schedule = vi.fn(() => () => {});
+  const stop = observeAlertChecks(useAppStore, schedule);
+  expect(schedule).not.toHaveBeenCalled();
+  state.setCsvData(data());
+  state.setGroupAnalyzed("5-31");
+  expect(schedule).toHaveBeenCalledTimes(1);
+  stop();
+});

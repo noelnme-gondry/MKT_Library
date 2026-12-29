@@ -17,6 +17,7 @@
  */
 
 import Chart from "chart.js/auto";
+import { chartInspectPlugin } from "./chartInspect";
 
 import { CHART_FONT_STACK, CHART_THEME, getCssVar, reducedMotion } from "@/utils/chartUtils";
 import { chartPresentationPlugin } from "@/utils/chartPresentation";
@@ -133,7 +134,7 @@ export function externalTooltipHandler(context) {
   const el = ensureTooltipEl();
   if (!el) return;
 
-  if (!tooltip || tooltip.opacity === 0) {
+  if (!tooltip || tooltip.opacity === 0 || document.querySelector("dialog.chart-inspection[open]")) {
     el.style.opacity = "0";
     return;
   }
@@ -190,6 +191,8 @@ export function applyChartGlobals(ChartCtor = Chart) {
   d.plugins.tooltip.position = "nearest";
 
   ChartCtor.register(crosshairPlugin);
+  ChartCtor.unregister(chartInspectPlugin);
+  ChartCtor.register(chartInspectPlugin);
   // Fast Refresh keeps the Chart.js singleton but reloads this module. Replace
   // our presentation hook so development previews cannot keep the old palette.
   ChartCtor.unregister(chartPresentationPlugin);

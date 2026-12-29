@@ -1,0 +1,227 @@
+.review, .plan, .outcome, .finding, .followup, .values, .factors {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.review {
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.plan {
+  gap: 6px;
+}
+.plan.plan h2, .plan > span, .plan .statement span {
+  color: var(--green);
+  font-size: var(--fs-base, 0.875rem);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  margin: 0;
+}
+.statement {
+  display: flex;
+  gap: 4px 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.statement span {
+  white-space: nowrap;
+}
+.plan .statement b {
+  font-size: var(--fs-md, 1rem);
+  flex: 1 1 245px;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+.plan small {
+  white-space: pre-line;
+}
+.picker, .next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 18px;
+  min-width: 0;
+}
+.picker.picker label {
+  flex: 1 1 330px;
+  display: grid;
+  gap: 4px;
+}
+.picker.picker select {
+  min-height: 44px;
+  font-size: var(--fs-md, 1rem);
+}
+.picker .match {
+  color: var(--green);
+  font-size: var(--fs-base, 0.875rem);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  min-height: 44px;
+}
+.outcome {
+  border-block: 1px solid var(--line);
+  padding-block: 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 20px clamp(20px, 4vw, 60px);
+  align-items: start;
+  align-content: start;
+}
+.finding h3, .followup h3 {
+  font-size: var(--fs-xl, 1.625rem);
+  line-height: 1.3;
+}
+.finding h3 span {
+  display: block;
+  font-size: var(--fs-md, 1rem);
+  letter-spacing: 0;
+  color: var(--green);
+  margin-bottom: 6px;
+}
+.finding .period {
+  font-size: var(--fs-base, .875rem);
+  color: var(--dim);
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.finding .recommend, .post .recommend {
+  margin: 18px 0 0;
+  color: var(--fg);
+  font-weight: 400;
+  font-size: var(--fs-md, 1rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.finding .recommend b, .post .recommend b {
+  color: var(--green);
+  margin-right: 10px;
+  white-space: nowrap;
+}
+.bridge {
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: var(--fs-md, 1rem);
+}
+.metrics {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-md, 1rem);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.metrics.metrics :is(td, th) {
+  text-align: right;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.metrics.metrics th:first-child {
+  text-align: left;
+  width: 27%;
+}
+.metrics.metrics th:last-child {
+  width: 21%;
+}
+.metrics thead th {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: var(--fs-base, 0.875rem);
+}
+.metrics tbody th {
+  font-weight: 400;
+}
+.metrics tbody tr:first-child :is(th,td) {
+  background: var(--wash);
+  color: var(--dark);
+  font-weight: 600;
+}
+.factors, .followup {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: var(--fs-base, 0.875rem);
+  gap: 6px;
+}
+.factors > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  color: var(--dim);
+}
+.next {
+  align-items: center;
+  grid-column: 1;
+}
+@media (min-width: 881px) {
+  .values {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .outcome {grid-template-rows: auto 1fr}
+}
+.post {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  min-width: 0;
+}
+.post, .post > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.post.post button { justify-self: start; min-height: 44px; }
+.post.post small { display: block; font-size: 14px; line-height: 1.55; }
+.post.post p[role="alert"] { color: #963023; margin: 4px 0; }
+.post .metrics.metrics th:first-child { width: 40%; }
+.post .metrics.metrics th:last-child { width: 30%; }
+.post .metrics.metrics td { white-space: normal; }
+.post > div > b { color: var(--green); }
+.sensitivity {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--green);
+  font-size: var(--fs-base, .875rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.followup > button {
+  justify-self: start;
+}
+.followup h3 {
+  font-size: var(--fs-lg, 1.25rem);
+}
+@media (max-width: 880px) {
+  .outcome {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding-block: 14px;
+  }
+  .review {gap: 12px}
+  .finding {gap: 6px}
+  .finding .recommend, .post .recommend {margin-top: 10px}
+  .finding h3 {font-size: var(--fs-lg, 1.25rem)}
+}
+@media (max-width: 540px) {
+  .metrics {font-size: var(--fs-base, .875rem)}
+  .metrics.metrics :is(td,th) {padding: 7px 1px}
+  .metrics.metrics th:first-child {width: 24%}
+  .next > button {width: 100%}
+  .next {justify-content: center}
+  .picker .match {min-height: 36px}
+  .picker.picker label {gap: 4px}
+  .plan .statement b {flex-basis: 200px}
+  .metrics.metrics th:first-child {padding-left: 3px}
+  .metrics.metrics td:last-child {padding-right: 3px}
+}
+@media (max-width: 360px) {
+  .metrics {font-size: var(--fs-sm, .8125rem)}
+  .metrics.metrics th:first-child {width: 22%}
+  .metrics.metrics th:last-child {width: 26%}
+}

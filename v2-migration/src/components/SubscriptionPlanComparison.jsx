@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { guidedOffer } from "./guided/offer";
 import { SUBSCRIPTION } from "@/lib/subscription/entitlement";
 
-export default function SubscriptionPlanComparison({ locale = "ko", paid = false }) {
+export default function SubscriptionPlanComparison({ locale = "ko", paid = false, plus = false }) {
   const en = locale === "en";
+  const offer = plus && guidedOffer(en);
   // 두 플랜이 같은 것은 한 번만 말하고, 표에는 Pro에서 더해지는 것만 둔다(2026-09-29).
   // 예전 카드는 행 10개 중 무료 칸 8개가 "미포함"이고 위 2행은 두 칼럼이 똑같아서 실제 차이가
   // 반복 속에 묻혔다. 카드는 머리(가격·버튼)만 가져 높이가 저절로 같고, 표 한 장이 차이를 말한다.
@@ -30,6 +32,7 @@ export default function SubscriptionPlanComparison({ locale = "ko", paid = false
     ["내 컬럼 매핑", "CSV·Sheets 규칙을 다른 기기에서도 재사용"],
     ["내 분석 설정", "이름 붙인 도구 설정을 어느 기기에서든 불러오기"],
   ];
+  if (offer) proRows.splice(0, 1, offer.brief, offer.model, offer.account);
   return <div id="plans" className="plan-comparison">
     <div className="plan-comparison-grid">
       {[false, true].map(pro => <article key={String(pro)} className={`plan-card${pro ? " plan-card--pro" : ""}`} aria-labelledby={`plan-${pro ? "pro" : "free"}-title`}>
@@ -43,7 +46,7 @@ export default function SubscriptionPlanComparison({ locale = "ko", paid = false
         <div className="plan-card-action">{pro ? <a className="btn primary" href="#purchase">{paid ? (en ? "Manage my Pro pass" : "내 Pro 이용권 확인") : (en ? "Choose Pro" : "Pro 이용권 선택")}</a> : <Link className="btn" href={en ? "/en/start" : "/start"}>{en ? "Start a free analysis" : "무료로 분석 시작"}</Link>}</div>
       </article>)}
     </div>
-    <p className="plan-shared">{shared}</p>
+    <p className="plan-shared">{offer ? offer.free : shared}</p>
     <table className="plan-pro-table">
       <caption>{en ? "What Pro adds (not included in Free)" : "Pro에서 더해지는 것 (무료에는 포함되지 않음)"}</caption>
       <tbody>{proRows.map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody>

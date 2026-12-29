@@ -215,7 +215,7 @@ export default function Dashboard({ domain = "performance", locale = "ko" } = {}
     if (!showResults || !verdict) return;
     const analysisType = isContent ? "content_dashboard" : "dashboard";
     const resultState = verdict.insufficient ? "insufficient" : "ready";
-    const eventKey = analysisResultEventKey(toolId, analysisType, computeAnalyzeSig(csvData), workerKey, locale);
+    const eventKey = analysisResultEventKey(toolId, analysisType, computeAnalyzeSig(csvData), workerKey, locale, csvData);
     trackProductEventOnce("analysis_completed", eventKey, {
       tool_id: toolId,
       source: isDemo ? "demo" : csvData?.importSource || "csv",
@@ -357,6 +357,7 @@ export default function Dashboard({ domain = "performance", locale = "ko" } = {}
             {activeTab === "viz" && verdict && !verdict.insufficient && (
               <section className="dashboard-briefing" aria-label={tr("현재 결론과 다음 단계", "Current conclusion and next steps")}>
                 <ResultActionCard
+                visualData={{metrics:verdict.metricRows}}
                 toolId={toolId}
                 analysisKey={workerKey}
                 analysisType={isContent ? "content_dashboard" : "dashboard"}

@@ -1,0 +1,352 @@
+.teaser.teaser {
+  color: #eef8ef;
+  background: #103a31;
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 32px);
+  min-width: 0;
+  margin: 0;
+}
+.teaser figcaption,
+.key,
+.flow .focus,
+.flow .tools,
+.flow .actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.teaser figcaption {
+  color: #cde1d5;
+  font-size: 14px;
+}
+.teaser .teaserNumber {
+  font-size: clamp(25px, 3vw, 38px);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  margin: 12px 0;
+}
+.teaserNumber span {
+  font-size: 18px;
+  color: #c8f79a;
+  margin-left: 6px;
+}
+.previewChart,
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.previewChart {
+  margin-top: 24px;
+  border-bottom: 1px solid #62867c;
+}
+.previewChart > div,
+.flow .days button > span {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  justify-content: center;
+  height: 90px;
+}
+.previewChart span,
+.days i {
+  display: block;
+  width: 29%;
+  background: #638e7e;
+  border-radius: 3px 3px 0 0;
+}
+.previewChart span + span {
+  background: #c8f79a;
+}
+.teaser .key,
+.flow .key {
+  justify-content: flex-start;
+  margin: 10px 0 18px;
+  font-size: 14px;
+}
+.key span:before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: #638e7e;
+  margin-right: 7px;
+  border-radius: 2px;
+}
+.teaser .key span + span:before {
+  background: #c8f79a;
+}
+.teaser strong {
+  font-size: clamp(17px, 1.7vw, 21px);
+  line-height: 1.4;
+  display: block;
+}
+.flow {
+  min-width: 0;
+  color: var(--fg);
+}
+.flow label input[type="range"] {
+  width: 100%;
+  accent-color: var(--green);
+  padding: 0;
+  cursor: pointer;
+}
+.flow .sheet .line:has(> span:first-child + b:last-child) {
+  grid-template-columns: 1.5fr 0 1fr;
+}
+.flow .sheet .line:has(> span:first-child + b:last-child) > span {
+  grid-column: 1/3;
+}
+.flow .progress {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
+  gap: 4px;
+  margin: 6px 0 15px;
+}
+.flow .progress button {
+  justify-content: start;
+  font-size: 15px;
+  border-bottom: 2px solid var(--line);
+  color: var(--dim);
+  padding: 6px 0;
+}
+.flow .progress button[aria-current="step"] {
+  color: var(--green);
+  border-color: var(--green);
+}
+.flow .progress button:disabled {
+  font-weight: 400;
+}
+.flow .focus {
+  justify-content: start;
+}
+.flow .focus label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-flow: row wrap;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--dim);
+  margin: 0;
+}
+.flow .focus select {
+  height: auto;
+  padding: 6px 28px 6px 8px;
+  min-height: 40px;
+  width: auto;
+  max-width: 100%;
+  background-color: var(--paper);
+  font-size: 15px;
+  color: var(--fg);
+  margin: 0;
+}
+.flow h2 {
+  font-size: clamp(1.45rem, 2.6vw, 2.05rem);
+  margin: 17px 0 8px;
+  line-height: 1.35;
+}
+.flow p {
+  font-size: 16px;
+  margin: 8px 0 14px;
+}
+.flow small {
+  font-size: 14px;
+  margin-top: 6px;
+}
+.flow .sheet,
+.flow .ladder {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 14px 0;
+  padding: 6px 20px;
+}
+.flow .sheet > b {
+  display: block;
+  margin-top: 10px;
+}
+.sheet :is(.line, .caption) {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  align-items: baseline;
+  gap: 6px;
+  padding: 9px 0;
+  border-bottom: 1px solid #e6ebe7;
+}
+.sheet .caption {
+  font-size: 14px;
+  color: var(--dim);
+}
+.sheet .line:last-child {
+  border-bottom: 0;
+}
+.sheet :is(.line, .caption) > :not(:first-child) {
+  text-align: right;
+}
+.sheet :is(.line, .caption) > :last-child {
+  grid-column: 3;
+  color: var(--green);
+}
+.flow .notice {
+  border-left: 3px solid #378b6f;
+  background: #e7f2e8;
+  padding: 12px 16px;
+  font-size: 15px;
+  color: var(--dark);
+  margin-bottom: 16px;
+}
+.flow .more {
+  margin: 14px 0;
+}
+.flow .more summary {
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--green);
+  padding: 8px 0;
+}
+.flow .actions {
+  justify-content: flex-start;
+  margin: 17px 0;
+}
+.flow .tools {
+  justify-content: flex-start;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.flow .ladder button,
+.flow .list button {
+  display: grid;
+  width: 100%;
+  padding: 12px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  border-radius: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.flow .list {
+  max-height: 230px;
+  overflow: auto;
+}
+.flow .ladder button {
+  grid-template-columns: 1.25fr 1fr minmax(85px, 0.55fr);
+}
+.flow .ladder button:last-child,
+.flow .list button:last-child {
+  border-bottom: 0;
+}
+.flow .ladder button[aria-pressed="true"],
+.flow .list button[aria-pressed="true"] {
+  background: var(--wash);
+  box-shadow: inset 3px 0 var(--green);
+}
+.flow .ladder small {
+  margin: 0;
+  font-weight: 400;
+}
+.ladder button > b {
+  text-align: right;
+}
+.ladder .track {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(to right, transparent 49.6%, #8b9e97 49.6% 50.4%, transparent 50.4%);
+}
+.track i {
+  position: absolute;
+  top: 2px;
+  height: 10px;
+  border-radius: 2px;
+}
+.flow .experiment {
+  display: grid;
+  gap: 4px;
+  padding: 18px 24px;
+  color: #dcece4;
+  background: var(--dark);
+  border-radius: 14px;
+  margin: 16px 0;
+}
+.flow .experiment strong {
+  font-size: clamp(23px, 3vw, 32px);
+  color: #c8f79a;
+  line-height: 1.4;
+  letter-spacing: -0.03em;
+}
+.flow .experiment span:last-child {
+  font-size: 14px;
+}
+.flow .days button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 8px;
+  padding: 10px 2px;
+  background: white;
+  font-size: 14px;
+}
+.flow .days button > span {
+  width: 100%;
+  height: 118px;
+  border-bottom: 1px solid var(--line);
+}
+.flow .days button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--green);
+  background: var(--wash);
+}
+.flow .days i,
+.flow .key span:before {
+  background: #acbeb8;
+}
+.flow .days i + i,
+.flow .key span + span:before {
+  background: var(--green);
+}
+.flow textarea {
+  margin: 6px 0 14px;
+  line-height: 1.6;
+}
+@media (max-width: 600px) {
+  .flow .progress button,
+  .flow .days button {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .flow .days {
+    gap: 2px;
+  }
+  .flow .sheet {
+    padding: 5px 11px;
+  }
+  .flow .sheet :is(.line, .caption) {
+    font-size: 14px;
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+  .flow .ladder {
+    padding: 5px;
+  }
+  .flow .ladder button {
+    grid-template-columns: 1fr auto;
+    font-size: 15px;
+  }
+  .flow .track {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .flow .experiment {
+    padding: 14px;
+  }
+  .flow .actions button {
+    width: 100%;
+  }
+  .flow .focus label {
+    display: block;
+    width: 100%;
+  }
+  .flow .focus select {
+    width: 100%;
+  }
+}

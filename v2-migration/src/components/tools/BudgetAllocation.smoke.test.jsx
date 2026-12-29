@@ -123,10 +123,15 @@ describe("BudgetAllocation render smoke", () => {
     fireEvent.click(screen.getByRole("button", { name: "닫기", exact: true }));
     fireEvent.click(screen.getByRole("button", { name: "조건 바꾸기" }));
     expect(document.querySelector(".allocation-observation-note").textContent).toContain("주간 합계를 7일로");
+    expect(screen.getByText(/고정 배분액/).textContent).toContain("33,571");
+    expect(document.getElementById("prism-total-budget")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "닫기", exact: true }));
     fireEvent.click(screen.getByRole("tab", { name: "예산 비교", exact: true }));
     expect(screen.getAllByRole("table", { name: "예산 실행안 비교" })).toHaveLength(1);
     expect(document.querySelector(".result-action-card")).toBeTruthy();
+    expect(document.querySelector(".result-action-card__headline").textContent).toContain("성과 비교 보류");
+    expect(screen.queryByRole("button", { name: "보고서에 추가" })).toBeNull();
+    expect(document.querySelector(".result-next-action")).toBeNull();
     openDataSettings();
     fireEvent.change(screen.getByLabelText("자료 단위"), { target: { value: "auto" } });
     fireEvent.change(screen.getByLabelText("분배 단위", { selector: "select" }), { target: { value: "os" } });

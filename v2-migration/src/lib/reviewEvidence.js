@@ -29,6 +29,23 @@ export function readReviewEvidence(value) {
   if (typeof value !== "string" || value.length > 16000) return null;
   try { const parsed = JSON.parse(value); return parsed?.version === 1 ? buildReviewEvidence(parsed) : null; } catch { return null; }
 }
+// Preview filters can include a single platform. Keep the saved evidence allowlist unchanged.
+const displayLabels = { ...REVIEW_SCOPE_LABELS, platform: ["플랫폼", "Platform"] };
+export function scopePlatformLabel(value, locale = "ko") {
+  switch (String(value).toLowerCase()) {
+    case "all": return locale === "en" ? "All" : "전체";
+    case "ios": return "iOS";
+    case "android": return "Android";
+    default: return String(value);
+  }
+}
+
 export function reviewScopeRows(scope, locale = "ko") {
-  return Object.entries(scope || {}).filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length)).map(([key, value]) => [REVIEW_SCOPE_LABELS[key]?.[locale === "en" ? 1 : 0] || key, Array.isArray(value) ? value.join(", ") : String(value)]);
+  return Object.entries(scope || {})
+    .filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length))
+    .map(([key, value]) => {
+      const label = displayLabels[key]?.[locale === "en" ? 1 : 0] || key;
+      const format = item => key === "platform" || key === "platforms" ? scopePlatformLabel(item, locale) : String(item);
+      return [label, Array.isArray(value) ? value.map(format).join(", ") : format(value)];
+    });
 }

@@ -47,7 +47,7 @@ function reasonOf(item, unit, direction, isRoas) {
   const verdict = unit?.diagnosis?.verdict;
   const worse = unit?.diagnosis?.direction === "worse";
   if (direction === "down") {
-    if (item.state === "EXTRAPOLATING") return { code: "down_outside_history", change };
+    if (item.state === "EXTRAPOLATING") return { code: "down_outside_history", change, historyDirection: unit?.conformity?.direction ?? null };
     if (worse && WORSE_VERDICTS.has(verdict)) return { code: "down_worse", verdict, change };
     return { code: "down_low_marginal" };
   }
@@ -153,7 +153,7 @@ export function allocationIssues({ creatives = [], toUnit = new Map(), asOf = ""
  *   change: 평균 지표(CPR 공간 아님, 표시 지표) 상대 변화. null이면 비교할 과거가 없다.
  * @returns {{tone:"good"|"bad"|"neutral", lines:{kind:string, chunks:string[]}[], text:string}}
  */
-export function allocationHeadline({ groups, change, isRoas = false, metricLabel, money, locale = "ko" }) {
+export function allocationHeadline({ groups, change, allFixed = false, isRoas = false, metricLabel, money, locale = "ko" }) {
   const en = locale === "en";
   const names = (list) => (list.length > 1 ? (en ? `${list[0].channel} +${list.length - 1}` : `${list[0].channel} 외 ${list.length - 1}곳`) : list[0].channel);
   const actions = [];
@@ -162,7 +162,9 @@ export function allocationHeadline({ groups, change, isRoas = false, metricLabel
   const pct = (value) => `${value > 0 ? "+" : "−"}${Math.abs(value * 100).toFixed(1)}%`;
   let tone = "neutral";
   let lines;
-  if (!actions.length) {
+  if (allFixed || (!actions.length && !Number.isFinite(change))) {
+    lines = [{ kind: "hold", chunks: [en ? "Comparison on hold" : "성과 비교 보류"] }];
+  } else if (!actions.length) {
     lines = [{ kind: "keep", chunks: [en ? "Keep the current split" : "현 배분 유지 권고"] }];
   } else if (change != null && Math.abs(change) < 0.02) {
     lines = [
@@ -174,7 +176,7 @@ export function allocationHeadline({ groups, change, isRoas = false, metricLabel
     tone = good ? "good" : "bad";
     lines = [...actions, { kind: "effect", chunks: [good ? `→ ${en ? "Modeled" : "모형 예상"} ${metricLabel} ${pct(change)}` : (en ? `→ Modeled ${metricLabel} worsens ${pct(change)}` : `→ 모형 예상 ${metricLabel} ${pct(change)} 악화`)] }];
   } else {
-    lines = actions.length ? actions : [{ kind: "keep", chunks: [en ? "Keep the current split" : "현 배분 유지 권고"] }];
+    lines = actions;
   }
   const sentence = (line) => line.chunks.join(" ");
   const effect = lines.find((line) => line.kind === "effect");

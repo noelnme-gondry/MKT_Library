@@ -346,6 +346,26 @@ describe("useDataStore · 구조화 세션 상태", () => {
     expect(persisted.analysisHandoff).toBeUndefined();
   });
 
+  it("같은 원본의 다른 안은 모두 보존하고 정렬·삭제 뒤 같은 결론을 중복 추가하지 않는다", () => {
+    const state = useAppStore.getState;
+    useAppStore.setState({ reportDraft: { schemaVersion: 1, title: "Week", period: null, blocks: [], notes: [] } });
+    const first = { id: "5-3:example:summary", toolId: "5-3", inputSignature: "example", blockKind: "summary",
+      headline: "Plan", scope: { dateStart: "2024-01-01" }, stats: [{ displayValue: "₩35,000,000" }] };
+    const later = { ...first, scope: { dateStart: "2024-01-15" } };
+    const extra = { ...later, stats: [{ displayValue: "₩35,000,001" }] };
+    state().setReportNote("private draft");
+    for (const item of [first, later, extra, later]) state().addReportBlock(item);
+    const ids = state().reportDraft.blocks.map(item => item.id);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    state().moveReportBlock(ids[2], -1);
+    state().removeReportBlock(ids[0]);
+    for (const item of [extra, later, first]) state().addReportBlock(item);
+    expect(state().reportDraft.blocks.map(item => item.id)).toEqual([ids[2], ids[1], ids[0]]);
+    expect(state().reportDraft.notes[0].text).toBe("private draft");
+    expect(persistPartialize(state()).reportDraft).toBeUndefined();
+  });
+
   it("보고서 블록 순서를 바꾸고 같은 id를 갱신한다", () => {
     useAppStore.setState({ reportDraft: { schemaVersion: 1, title: "", period: null, blocks: [], notes: [] } });
     const a = { schemaVersion: 1, id: "a", headline: "A" };
@@ -356,6 +376,8 @@ describe("useDataStore · 구조화 세션 상태", () => {
     expect(useAppStore.getState().reportDraft.blocks.map((item) => item.id)).toEqual(["b", "a"]);
     useAppStore.getState().addReportBlock({ ...a, headline: "A2" });
     expect(useAppStore.getState().reportDraft.blocks.find((item) => item.id === "a").headline).toBe("A2");
+    useAppStore.getState().addReportBlock({ ...b, headline: "B2" });
+    expect(useAppStore.getState().reportDraft.blocks.map(item => item.headline)).toEqual(["B2", "A2"]);
   });
 
   it("프로젝트 복원은 호환 group만 적용하고 분석 gate를 열지 않는다", () => {

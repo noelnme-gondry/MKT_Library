@@ -533,7 +533,7 @@ export default function AhaMomentFinder({ domain = "performance", locale = "ko" 
   const runAhaAnalysis = () => {
     const nextSig = ahaAnalyzeSig(colMap, fileName);
     const nextAnalysisKey = `${nextSig}|${activeSeg?.col || ""}|${activeSeg?.value || ""}`;
-    trackProductEventOnce("analysis_started", analysisResultEventKey(C.guideToolId, "aha", computeAnalyzeSig(csvData), nextAnalysisKey, locale), {
+    trackProductEventOnce("analysis_started", analysisResultEventKey(C.guideToolId, "aha", computeAnalyzeSig(csvData), nextAnalysisKey, locale, csvData), {
       tool_id: C.guideToolId,
       source: isDemo ? "demo" : "csv",
       row_count: csvData?.raw?.length || 0,
@@ -1017,7 +1017,7 @@ export default function AhaMomentFinder({ domain = "performance", locale = "ko" 
   const ahaAnalysisKey = `${analyzedSig}|${activeSeg?.col || ""}|${activeSeg?.value || ""}`;
   useEffect(() => {
     if (!analyzed || !analysisData || showResults) return;
-    trackProductEventOnce("analysis_completed", analysisResultEventKey(C.guideToolId, "aha", computeAnalyzeSig(csvData), ahaAnalysisKey, locale), {
+    trackProductEventOnce("analysis_completed", analysisResultEventKey(C.guideToolId, "aha", computeAnalyzeSig(csvData), ahaAnalysisKey, locale, csvData), {
       tool_id: C.guideToolId,
       source: isDemo ? "demo" : csvData?.importSource || "csv",
       row_count: csvData?.raw?.length || 0,
