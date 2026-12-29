@@ -1,4 +1,6 @@
 "use client";
+import {OrderCheck} from "./OrderCheck";
+import {evidenceNote} from "./decisionModel";
 import {useState,useRef,useLayoutEffect} from "react";
 import {ArrowRight,Check,FilePlus2,Bookmark} from "lucide-react";
 import {AD_ACCEPT,readAdFile, parseAdTable} from "@/lib/adTable";
@@ -17,6 +19,22 @@ import {nextLook,termPriority} from "./nextLook";
 import {termSlice} from "./selectionModel";
 import {MoreWithReport,ReportLink,useReport} from "./ReportFlow";
 import {Measures,Drivers,Stability,Legend,Pair,format,num,span} from "./Plots";
+
+function HeadlineCheck({ctx,term,plan}){
+ const {t,g}=ctx;
+ const copies=[...new Set(g.rows.flatMap(x=>x.copy||[]))];
+ if(copies.length!==1)return null;
+ const [original]=copies;
+ const gap=copyGap(term.term,original);
+ return <div className="flCheck">
+  <div><small>{t("그룹 검색어","Group query")}</small><b>{term.term}</b></div>
+  <div><small>{t("광고 제목","Ad headline")}</small><b>{original}</b></div>
+  {term.kind==="copy"&&gap.length>0&&<div><small>{t("제목에 없음","Missing")}</small><strong>{gap.join(" · ")}</strong></div>}
+  <small>{t("같은 광고그룹의 제목 예시예요. 이 검색에 노출된 제목은 알 수 없어요.","One headline in the same ad group. We can’t tell which one appeared for this query.")}</small>
+  {term.kind==="zero"&&<b>{pitch(ctx,term)}</b>}
+  {term.kind==="copy"&&gap.length>0&&<button className="primary" type="button" onClick={plan}>{t("제목 수정안 보기","See headline ideas")}<ArrowRight size={16}/></button>}
+ </div>
+}
 
 function Search({metric,ctx,report,attach,selected,pick}){
  const {t,pending,view}=ctx,{locale}=useGuided();
@@ -62,9 +80,9 @@ function Search({metric,ctx,report,attach,selected,pick}){
  <span className="between"><span>{priority.key==="clicks"?t("클릭","Clicks"):view.source.label}</span><Pair x={x.a?.[priority.key]??undefined} y={x.b[priority.key]??null} show={num}/></span></button>)}</div>
  {result&&report.daily&&<div data-term-metrics="" className="rfEvidence">
  <div><span>{report.byAd?t("광고","Ad"):t("그룹","Group")}</span><b>{t("전주","Prior")}</b><b>{t("최근","Latest")}</b></div>
- {["impressions","ctr","clicks",...(!report.clicksOnly?["result","cpa"]:[])].map(k=>{
+ {["impressions","ctr","clicks",...(Number.isFinite(result.b.cost)?["cost"]:[]),...(!report.clicksOnly?["result","cpa"]:[])].map(k=>{
  const fmt=format(k,view.source.currency);
- return <div key={k}><span>{({impressions:t("노출","Impressions"),ctr:"CTR",clicks:t("클릭","Clicks"),result:view.source.label,cpa:"CPA"})[k]}</span><span>{fmt(result.a?.[k])}</span><span>{fmt(result.b[k])}</span></div>})}
+ return <div key={k}><span>{({impressions:t("노출","Impressions"),ctr:"CTR",clicks:t("클릭","Clicks"),cost:t("광고비","Spend"),result:view.source.label,cpa:"CPA"})[k]}</span><span>{fmt(result.a?.[k])}</span><span>{fmt(result.b[k])}</span></div>})}
  </div>}
  {slice?.raw&&flow?.entries["5-2"]&&<ReportLink id="5-2" slice={slice}/>}
  {result&&<p>{result.kind==="copy"?t("클릭률 차이의 기여분 ","CTR contribution ")+num(result.response)+t("클릭 · 하루씩 빼도 하락"," clicks · robust across days"):
@@ -90,7 +108,8 @@ function pitch(ctx,term){
  if(g.partial)return t("누락된 날짜를 채워 같은 지면 다시 보기","Re-export all dates for this placement");
  if(warning(ctx))return t("같은 조건에서 7일 더 관측","Observe another seven days under the same conditions");
  if(g.a?.arrival!=null&&g.b.arrival!=null&&g.b.arrival<g.a.arrival&&g.b.perClick<g.a.perClick)return t("같은 기기에서 광고 링크와 랜딩 로딩 확인","Check the ad link and page load on the same device");
- if(term?.kind==="copy")return t("‘"+term.term+"’의 조건을 제목에 한 가지 반영","Test one verified detail from “"+term.term+"”");
+ const evidence=evidenceNote(ctx,term);
+ if(evidence)return evidence;
  if(term?.kind==="zero"||term?.kind==="after"||plan.kind==="arrival"||plan.kind==="landing")return t("도착 화면에서 광고와 다른 조건 한 가지 점검","Check one mismatch on the landing page");
  if(film?.kind==="hook")return t("첫 3초에 제품을 쓰는 장면 표시","Open with the product in use");
  if(film?.kind==="middle")return t("도입부를 유지하고 시연 구간만 단축","Keep the opening and shorten the demo");
@@ -128,13 +147,17 @@ export function Deep({upload,ctx,stage,patch,go,selectSegment}){
  <Measures key={g.segment+idea.key} openDay={false} a={g.a} b={g.b} r={r} partial={g.partial} days={view.pair&&!g.partial?chartDays(view,g):null} day={stage.day} onInspect={inspect} initial={idea.key}/>
  <Drivers ctx={ctx} day={stage.day} inspect={inspect}/>
  {idea.kind!=="fragile"&&(stage.day!=null||idea.key==="cpa")&&<Stability ctx={ctx}/>}
+ {!ctx.pending.sampleUpload&&r.currency&&!g.partial&&g.b.cost>0&&Number.isFinite(g.b.result)&&<OrderCheck compact key={g.id+g.segment} row={g.b} orders={r.isPurchase&&!r.google} unit={r.currency} t={t}/>}
  </section>
  <section className="scope">
  {extra&&extra.id===stage.id&&extra.segment===stage.segment&&<div className="scMatch" role="status">
  <b>{extra.proof.matched}{t("행 일치 · 기존 광고에 연결할까요?"," rows matched · add to this ad?")}</b>
  <button className="primary" data-merge-extra="" onClick={()=>update({pending:{...ctx.pending,[extra.type]:{input:ctx.pending.parsed,values:extra.proof.values}},atlas:{...stage,extraCheck:null}})}>{t("같은 계정·기여 기준 확인 후 연결","Confirm account and attribution")}</button>
  <button className="textBtn" onClick={()=>patch({extraCheck:null})}>{t("취소","Cancel")}</button></div>}
- <Lens {...{idea,ctx,stage,patch,upload,inspect}}>
+ <Lens {...{idea,ctx,stage,patch,upload,inspect}} comparison={
+  stage.compareTitle&&ctx.pending.sampleUpload&&idea.kind==="queries"&&term&&q?.verified&&stage.day==null&&stage.lens==="ctr"?
+   <HeadlineCheck ctx={ctx} term={term} plan={()=>go("edit")}/>:null
+ }>
  <Search key={g.id+g.segment} metric={idea.key==="result"?idea.field:idea.key} ctx={ctx} report={q} attach={terms=>patch({terms,pick:terms.series===q?.series?index:termPriority(terms,idea.key==="result"?idea.field:idea.key).top?.i??0,form:null})} selected={index} pick={pick=>patch({pick,form:null})}/>
  </Lens>
  {warn&&<p className="attention" role="status">{warn}</p>}
@@ -158,8 +181,8 @@ export function Plan({ctx,stage,patch,done}){
  const watch=usable&&term?.kind==="copy"?"ctr":usable&&film?.kind==="hook"?"hook":usable&&film?.kind==="middle"?"hold":ctx.plan.watch||null;
  const base=planBaseline({...ctx,state:{}},g.segment||"",watch);
  const original=draft.original??(phrase.length===1?phrase[0]:"");
- const fact=draft.fact??(sample?google?t("15인치 노트북 수납 가능","Fits a 15 inch laptop"):t("한 손으로 여는 뚜껑","One-touch lid"):"");
- const product=draft.product??(sample&&!google?t("도시락통","Lunchbox"):"");
+ const fact=draft.fact??(sample?google?t("15인치 노트북 수납 가능","Fits a 15 inch laptop"):pending.creative?.fact||"":"");
+ const product=draft.product??(sample&&!google?pending.creative?.campaign||"":"");
  const idea=usable?pitch(ctx,term):t("같은 조건에서 7일 더 관측","Observe another seven days under the same conditions");
  const shot=!google&&usable&&film?.kind==="hook"&&firstShot(product,fact,t);
  const ideas=google&&term?.kind==="copy"&&usable?titleIdeas(term.term,original,fact):[];
@@ -188,8 +211,8 @@ export function Plan({ctx,stage,patch,done}){
  <label>{t("현재 제목","Current headline")}<input value={original} onChange={e=>edit({original:e.target.value,draft:"",brief:idea})}/></label>
  {original&&<small>{t("제목에 없는 단어","Not in the headline")}　{copyGap(term.term,original).join(" · ")||"—"}</small>}</>}
  {usable&&((google&&term?.kind==="copy")||film?.kind==="hook")&&<>
- {!google&&<label>{t("제품명","Product")}<input value={product} maxLength={45} placeholder={t("예) 도시락통","Lunchbox")} onChange={e=>edit({product:e.target.value,draft:""})}/></label>}
- <label>{t("실제로 제공하는 기능·조건","Verified feature or offer")}<input value={fact} maxLength={85} placeholder={google?t("예) 15인치 노트북 수납 가능","Fits a 15 inch laptop"):t("예) 한 손으로 여는 뚜껑","One-touch lid")} onChange={e=>edit({fact:e.target.value,draft:""})}/></label>
+ {!google&&<label>{t("제품명","Product")}<input value={product} maxLength={45} placeholder={t("제품 이름","Product name")} onChange={e=>edit({product:e.target.value,draft:""})}/></label>}
+ <label>{t("실제로 제공하는 기능·조건","Verified feature or offer")}<input value={fact} maxLength={85} placeholder={google?t("예) 15인치 노트북 수납 가능","Fits a 15 inch laptop"):t("예) 반으로 접히는 프레임","Frame folds in half")} onChange={e=>edit({fact:e.target.value,draft:""})}/></label>
  {shot&&<p>{shot.shot}</p>}
  {google&&fact&&!ideas.length&&<small role="status">{!original?t("현재 광고 제목을 먼저 입력하세요.","Enter the current headline first."):
  !copyGap(term.term,original).length?t("검색어가 이미 제목에 있어요. 다른 가설을 직접 적어보세요.","The headline already covers this query. Write a different test below."):

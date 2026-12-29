@@ -384,6 +384,13 @@ function toggleInSet(prev, value, allValues) {
 }
 
 export default function BudgetAllocation({ locale = "ko" } = {}) {
+  // A simulated amount, filters and curve overrides must not seed an uploaded plan.
+  // File-to-file and the explicit saved-setup contract remain unchanged.
+  const demo = useAppStore(state => isDemoData(state.csvData));
+  return <AllocationSession key={demo ? "example" : "workspace"} locale={locale} />;
+}
+
+function AllocationSession({ locale }) {
   const tr = useCallback((ko, en) => (locale === "en" ? en : ko), [locale]);
   const objI18n = locale === "en" ? ALLOC_OBJECTIVES_EN : ALLOC_OBJECTIVES;
   // 축 라벨 렌더층 로컬라이즈 — getAxisLabels(엔진, §2.1 불변)가 한국어 접미를 붙이므로
@@ -2996,6 +3003,7 @@ export default function BudgetAllocation({ locale = "ko" } = {}) {
       <div id="s-result">
       {verdict && hasFundedPlan ? (
         <ResultActionCard
+          dailyInstalls={canStorePlan && effectiveMetric === "installs" ? [verdict.S.prev.results, verdict.S.next.results] : null}
           coreFigure={canStorePlan&&<PlotRows locale={locale} compare format={fmtActionMoney}
             title={tr("채널별 일예산 · 현재 → 제안","Daily allocation · current → proposed")}
             rows={allocation.items.map(item=>({id:item.channel,label:item.channel,before:item.current,value:item.cost}))

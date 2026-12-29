@@ -6,6 +6,10 @@ import {ArrowDown,ArrowLeft,ArrowUpRight,ChartNoAxesCombined,ChevronRight,Chevro
 import {publishedToolIds,resolvePathToId} from "@/lib/routeMap";
 import {groupForRoute} from "@/lib/toolGroups";
 import {getNextTools,localizedTool} from "@/lib/toolConnections";
+import {IntakeSlot} from "./IntakeSlot";
+import {topicOf} from "./topicRoutes";
+import {TopicIntake} from "./TopicIntake";
+import EntryReturns from "./EntryReturns";
 import {useAppStore} from "@/store/useDataStore";
 import {getToolGuide} from "@/utils/toolGuide";
 import {visualModel,shown} from "./visualModel";
@@ -47,6 +51,7 @@ export function ToolFrame({path,lang,children}){
  const id=resolvePathToId(path);
  const report=useReport();
  const [mount,assign]=useState(null);
+ const [slot,bind]=useState(null);
  const [trip,send]=useState(null);
  const key=all.has(id)?id:null;
  const t=local(lang);
@@ -95,13 +100,15 @@ export function ToolFrame({path,lang,children}){
  {!hasRows&&<button type="button" className="vaLaunch" onClick={()=>{
     const ev=new CustomEvent("atlas:example",{detail:key,cancelable:true});window.dispatchEvent(ev);
     if(!ev.defaultPrevented)lower();
- }}><ChartNoAxesCombined size={19}/>{t("예시 그래프 열기","Try an example")}</button>}</div>
+ }}><ChartNoAxesCombined size={19}/>{t("예시 그래프 열기","Try an example")}</button>}
+ <TopicIntake id={key} lang={lang} t={t}/>
+ {topicOf(key)&&<div ref={bind} className="apConfirm" data-ready-for={key}/>}</div>
  </div>}
  {tool&&<div data-viz-original="" className="vaAnchor" tabIndex={-1} aria-label={t("분석 조건과 원본 결과","Analysis settings and full results")}/>}
- {children}
+ <IntakeSlot.Provider value={slot}>{children}</IntakeSlot.Provider>
  </Frame.Provider>
 }
-export function VisualResult({id,lang,csvData,source,headline,workbookExport,visual,report,state,scope,stats}){
+export function VisualResult({id,installGoal,reportControl,lang,csvData,source,headline,workbookExport,visual,report,state,scope,stats}){
  const frame=useContext(Frame);
  const reportFlow=useReport();
  const slice=id==="5-2"&&reportFlow?.linked&&csvData?.raw===reportFlow.active?reportFlow.scope:null;
@@ -123,7 +130,7 @@ export function VisualResult({id,lang,csvData,source,headline,workbookExport,vis
   return visualModel({id,workbook,visual:observed,report,lang,sample});
  },[match,id,workbookExport,visual,report,lang,sample,slice]);
  if(!match||!views.length)return null;
- return createPortal(<PlotRoom {...{frame,id,lang,views,csvData,sample,headline,state,scope,stats,report}}/>,frame.mount);
+ return createPortal(<PlotRoom {...{frame,id,lang,views,csvData,sample,headline,state,scope,stats,report,installGoal,reportControl}}/>,frame.mount);
 }
 // The two points always come from one view, so their unit and scope agree.
 // Anchor both horizontal bars to the same zero, including signed contributions.
@@ -139,7 +146,24 @@ function ComparedPoints({reference,item,fmt,unit,t}){
  </div>)}</div>
 }
 
-function PlotRoom({frame,id,lang,views,csvData,sample,headline,state,scope,stats,report}){
+function InstallGoal({goal,t}){
+ const statusId=useId();
+ return <div className="apGoal">
+  <div>{t("전체 하루 설치 예상","Total projected daily installs")}<b>{goal.projections}</b></div>
+  <label>{t("하루 설치 목표","Daily install goal")}
+    <input data-install-target="" type="text" inputMode="numeric" placeholder={t("선택","Optional")} value={goal.input}
+     aria-invalid={!!goal.error} aria-describedby={statusId} onChange={event=>goal.change(event.target.value)}/></label>
+  <div role="status" id={statusId} aria-atomic="true">
+   {goal.error && <span data-down="true">{goal.error}</span>}
+   {goal.stat && <>
+    <span data-down={goal.currentShort}>{t("현재안","Current")}<b>{goal.before}</b></span>
+    <span data-down={goal.proposedShort}>{t("변경안","Proposed")}<b>{goal.after}</b></span>
+   </>}
+  </div>
+ </div>;
+}
+
+function PlotRoom({frame,id,lang,views,csvData,sample,headline,state,scope,stats,report,installGoal,reportControl}){
  const t=local(lang);
  const tool=localizedTool(id,lang);
  const chart=useRef(null),info=useRef(null),drillRef=useRef(null);
@@ -157,6 +181,7 @@ function PlotRoom({frame,id,lang,views,csvData,sample,headline,state,scope,stats
    if(ticket.runButton&&document.activeElement!==document.body&&document.activeElement!==ticket.runButton&&document.activeElement!==el)return;
    if([...document.querySelectorAll('[aria-modal="true"],dialog[open]')].some(d=>d.getClientRects().length&&!d.contains(el)))return;
    if(el.getBoundingClientRect().top<0||el.getBoundingClientRect().top>innerHeight*.5)reveal(el);
+   else if(ticket.runButton||ticket.previous!==undefined)el.focus({preventScroll:true});
   },90);
   return ()=>clearTimeout(timer);
  },[pending,id,raw]);
@@ -222,6 +247,7 @@ function PlotRoom({frame,id,lang,views,csvData,sample,headline,state,scope,stats
  {!linked&&start&&end&&["5-2","5-21","5-3","5-31"].includes(id)?<span>{start} – {end}</span>:raw?.length?<span>{raw.length.toLocaleString("en-US")}{t("행"," rows")}</span>:null}</div>
  <h2 id={group}>{tool.title}</h2>
  </div><button type="button" className="vaControl" onClick={lower}><SlidersHorizontal size={16}/>{t("자료 · 조건","Data & settings")}</button></div>
+ {sample&&<TopicIntake id={id} lang={lang} t={t} inResult/>}
  <div className="vaBoard">
  <div className="vaGraph" tabIndex={-1} ref={chart} role="group" aria-label={view.title}>
  {trail.length>0&&<button type="button" className="vaCrumb" onClick={()=>dive(false)}><ArrowLeft size={15}/>{trail.map(p=>p.label).join("  /  ")}</button>}
@@ -252,6 +278,11 @@ function PlotRoom({frame,id,lang,views,csvData,sample,headline,state,scope,stats
  {!details.length&&rows.length>1&&<div><dt>{t("표시 범위","Displayed range")}</dt><dd>{fmt(rows.reduce((a,r)=>Math.min(a,r.value),Infinity),unit)} – {fmt(rows.reduce((a,r)=>Math.max(a,r.value),-Infinity),unit)}</dd></div>}
  {!details.length&&s&&<div><dt>{s.label}</dt><dd>{s.value}</dd></div>}
  </dl>
+ {installGoal&&<InstallGoal goal={installGoal} t={t}/>}
+ {!sample&&reportControl&&topicOf(id)&&<button className="vaDive" type="button" data-review-jump="" onClick={()=>reveal(reportControl.current,"center")}>
+  {t("주간 보고서에 담을 결론 보기","Review for weekly report")}<ArrowDown size={16}/></button>}
+ {!sample&&installGoal&&<TopicIntake id={id} lang={lang} t={t} inResult/>}
+ {id==="5-33"&&report&&<EntryReturns {...{report,csvData,t}} step={item.label}/>}
  {item.expand&&<button type="button" className="vaDive" onClick={()=>dive(true)}>{item.action}<ChevronRight size={16}/></button>}
  {linked&&id==="5-21"&&trail.length===2&&!flow.scope.query&&flow.scope.ads?.get(item.label)&&<Link className="vaDive" data-return-ad="" href={lang==="en"?"/en":"/"} onNavigate={()=>flow.returnToAd(item.label)}>{t("이 광고의 세부 지표","Explore this ad")}<ChevronRight size={16}/></Link>}
  {linked?<>{!(id==="5-21"&&trail.length===2&&flow.scope.ads?.get(item.label))&&<GuidedNext id={id} item={item} value={fmt(item.value,unit)} candidates={[...candidates,...array.filter(a=>!candidates.includes(a)&&!organic)]}/> }<MoreWithReport except={id}/></>:<div className="vaLinks">

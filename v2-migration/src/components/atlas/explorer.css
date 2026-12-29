@@ -126,3 +126,37 @@ body:not(.light-mode) .atlasApp:has(.vaRoom){background:#dce9e1}
 .atlasApp .vaWrap .vaDive:hover{background:#245245}
 .atlasApp .vaWrap .vaCrumb{color:var(--green);justify-content:flex-start}
 .atlasApp .vaWrap :is(.vaCrumb,.vaDive) svg{flex-shrink:0}
+.atlasApp .vaWrap .apIntake{order:1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 20px;width:100%;padding:13px 17px;border-radius:13px;background:#eaf0ff;color:#1e3d76}
+.apIntake>span{display:flex;align-items:center;gap:8px;font-size:14px}
+.apIntake>span svg{flex-shrink:0}
+.atlasApp .apIntake .csv-uploader{margin:0;min-width:0;padding:0;max-width:100%;background:transparent;border:0;box-shadow:none}
+.atlasApp .apIntake .csv-upload-error{overflow-wrap:anywhere;max-width:60ch}
+.atlasApp .vaWrap .apIntake button{display:inline-flex;align-items:center;justify-content:center;font-weight:600;min-height:45px;border-radius:9px;background:#214ed2;color:white;padding:8px 17px}
+.atlasApp .vaRoom>.apIntake{margin:0 0 13px}
+.atlasApp .vaInfo .apIntake[data-replace]{order:0;padding:0;margin-bottom:var(--space-3);background:transparent;color:var(--sage)}
+.atlasApp .vaInfo .apIntake[data-replace] button{background:transparent;color:var(--blue);border:1px solid var(--line);font-size:var(--fs-sm)}
+.atlasApp .vaInfo .apIntake[data-replace] button:hover{background:#e3ebff}
+.atlasApp .vaInfo .apIntake[data-replace]>span{font-size:var(--fs-sm)}
+.atlasApp .vaInfo .apIntake[data-replace] .csv-upload-error{color:#a23c10}
+.atlasApp .vaStart:has(.apIntake) .vaLaunch{background:transparent;color:#214ed2;border:1px solid #bbc9e9}
+@media(max-width:710px){
+ .atlasApp .vaWrap .apIntake{padding:12px;gap:9px}
+ .atlasApp .vaWrap .apIntake :is(.csv-uploader,button){width:100%}
+ .atlasApp .vaStart:has(.apIntake) .vaLaunch{order:2;width:100%}
+ .atlasApp .vaWrap .apIntake>span{font-size:13px}
+}
+.atlasApp .apConfirm:empty{display:none}
+.atlasApp .apConfirm{display:flex;align-items:center;flex-wrap:wrap;width:100%;gap:12px;padding:14px;background:#eaf0ff;border-radius:12px}
+.apConfirm>span{flex:auto;display:flex;gap:6px 20px;flex-wrap:wrap;font-size:16px;color:#1d3a73;overflow-wrap:anywhere;min-width:0}
+.atlasApp .vaWrap .apConfirm button{background:#204bce;color:white;border-radius:9px;min-height:44px;min-width:130px;padding:8px 16px;font-weight:600}
+@media(max-width:710px){.atlasApp .vaWrap .apConfirm button{width:100%}}
+.vaInfo .apGoal{border-block-start:1px solid var(--line);padding:14px 0;margin-top:10px;font-size:14px}
+.vaInfo .apGoal :is(label,div){display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;justify-content:space-between}
+.vaInfo .apGoal label{margin-top:9px}
+.vaInfo .apGoal input{font:inherit;color:var(--ink);background:white;border:1px solid #a6bcb6;min-height:44px;width:104px;border-radius:7px;text-align:right;padding-inline:9px}
+.vaInfo .apGoal [role=status]:not(:empty){margin-top:10px}
+.vaInfo .apGoal span{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;color:#006850}
+.vaInfo .apGoal span b{text-align:right}
+.vaInfo .apGoal span[data-down=true]{color:#a23c10}
+.apReportGoal{margin-block:var(--space-3);font-size:var(--fs-sm);line-height:1.55;overflow-wrap:anywhere}
+.apReportGoal p{margin:var(--space-1) 0 0}

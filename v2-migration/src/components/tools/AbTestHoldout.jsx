@@ -7,11 +7,12 @@ import { isDemoData } from "@/lib/dataOrigin";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import PillGroup from "@/components/ds/PillGroup";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import Chart from "@/utils/chartGlobals";
 import { useAppStore, TOOL_GROUP } from "@/store/useDataStore";
 import { STATS } from "@/utils/abTestMath";
 import { readExperimentCounts, posteriorDirection, participantBudget, binaryReadout,
-  reviewExperimentRows, describeExperimentIssues, armFlagHint, formatExperimentP } from "@/lib/experimentReadout";
+  reviewExperimentRows, validateExperimentImport, describeExperimentIssues, armFlagHint, formatExperimentP } from "@/lib/experimentReadout";
 import CsvUploader from "@/components/CsvUploader";
 import { getMappedRows } from "@/utils/dashboardAggregator";
 import DataTable from "@/components/ds/DataTable";
@@ -133,7 +134,8 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   const { csvData, activeProjectId, csvGroups } = useAppStore();
   const sourceRows = csvGroups[TOOL_GROUP["5-4"]]?.raw;
   const [visit] = useState(() => returningAnalysis(sourceRows, activeProjectId, locale, "5-4"));
-  const [activeTab, setActiveTab] = useSavedToolInput("5-4", "activeTab", () => sourceRows?.length ? "readout" : "design", { preferInitial: !!visit });
+  const openResults = useSearchParams()?.get("intent") === "readout";
+  const [activeTab, setActiveTab] = useSavedToolInput("5-4", "activeTab", () => sourceRows?.length || openResults ? "readout" : "design", { preferInitial: !!visit || openResults });
   const [mode, setMode] = useSavedToolInput("5-4", "mode", "plan");
   const [testType, setTestType] = useSavedToolInput("5-4", "testType", "binary");
   const onPrimaryTabKeyDown = useCallback((event, tabId) => {
@@ -317,15 +319,7 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
     return { cNum, cDen, tNum, tDen, cRate: sig.pA * 100, tRate: sig.pB * 100, sig, mass };
   }, [csvData]);
 
-  const validateImport = data => {
-    // An unmapped first file needs the column editor before validation.
-    const missing = ["is_control", "numerator", "denominator"].filter(k => !data.mappedRows.some(r => k in r));
-    if (missing.length && !readoutData?.sig && data.mappedRows.length) return null;
-    const result = reviewExperimentRows(data.mappedRows, data);
-    if (!result.issues) return null;
-    const previous = readoutData?.sig ? tr("새 파일을 적용하지 않았어요. 기존 결과를 유지합니다. ", "New file rejected. Previous results are unchanged. ") : "";
-    return previous + describeExperimentIssues(result, locale);
-  };
+  const validateImport = data => validateExperimentImport(data, locale, !!readoutData?.sig);
   const uploader = <CsvUploader toolId="5-4" showMatrix={false} collapseWhenAnalyzed={false} locale={locale} validateImport={validateImport} />;
 
   const csvReadout = activeTab === "readout";

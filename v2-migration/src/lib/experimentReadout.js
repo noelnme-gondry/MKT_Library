@@ -162,3 +162,13 @@ export function participantBudget(plan, costs, badInput, calculate) {
     return { errors, issue: "range" };
   return { result, errors };
 }
+
+export function validateExperimentImport(data, locale, replacing) {
+    // An unmapped first file needs the column editor before validation.
+    const missing = ["is_control", "numerator", "denominator"].filter(k => !data.mappedRows.some(r => k in r));
+    if (missing.length && !replacing && data.mappedRows.length) return null;
+    const result = reviewExperimentRows(data.mappedRows, data);
+    if (!result.issues) return null;
+    const previous = replacing ? (locale==="en" ? "New file rejected. Previous results are unchanged. " : "새 파일을 적용하지 않았어요. 기존 결과를 유지합니다. ") : "";
+    return previous + describeExperimentIssues(result, locale);
+}

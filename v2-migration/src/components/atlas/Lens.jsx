@@ -24,7 +24,7 @@ function WeekStrip({idea,ctx,inspect}){
  </div>
 }
 
-export function Lens({ctx,idea,stage,patch,upload,inspect,children}){
+export function Lens({ctx,idea,stage,patch,upload,inspect,children,comparison}){
  const {view,g,t,film,pending}=ctx,{source:r}=view;
  const {update}=useGuided(),flow=useReport();
  const {kind,key,field,lead,evidence}=idea;
@@ -107,7 +107,8 @@ export function Lens({ctx,idea,stage,patch,upload,inspect,children}){
  return <div className="lens" data-next={kind}>
  <div className="between"><strong className="lensTag"><ChartNoAxesCombined size={16}/>{t("다음 질문","Next question")}</strong>
  <button className="textBtn lensBack" onClick={()=>{const node=document.querySelector('[data-meter="'+key+'"]')||document.querySelector('[data-meter]');node?.focus();node?.scrollIntoView({block:"center"})}}>{t("그래프","Chart")}<ArrowUp size={14}/></button></div>
- <h2 id="lensTitle" tabIndex={-1} aria-live="polite">{title}</h2>
+ <h2 id="lensTitle" tabIndex={-1} aria-live="polite">{comparison?t("검색어와 광고 제목 비교","Query vs. headline"):title}</h2>
+ {comparison}
  <WeekStrip idea={trend} ctx={ctx} inspect={inspect}/>
  {content}
  {["video","landing"].map(k=>pending[k]?.input===pending.parsed&&pending[k]&&<div key={k} className="between"><small role="status">{k==="video"?t("영상 지표 연결","Video linked"):t("랜딩 조회 연결","Views linked")} · {t("지출 유지","Spend unchanged")}</small>

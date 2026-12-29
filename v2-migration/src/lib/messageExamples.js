@@ -45,7 +45,7 @@ export function queryExample(t = ko) {
   return Papa.unparse(rows);
 }
 
-export function reelExample(t = ko) {
+export function reelExample(t = ko, creative) {
   const rows = [
     t(
       [
@@ -94,9 +94,9 @@ export function reelExample(t = ko) {
         rows.push([
           date,
           date,
-          t("밀폐용기", "Food storage"),
+          creative?.campaign ?? t("밀폐용기", "Food storage"),
           t("직장인", "Office workers"),
-          original ? t("도시락 언박싱", "Lunchbox unboxing") : t("세척 시연", "Cleaning demo"),
+          original ? creative?.name ?? t("도시락 언박싱", "Lunchbox unboxing") : creative?.peer ?? t("세척 시연", "Cleaning demo"),
           original ? "91101" : "91102",
           reel ? "Instagram Reels" : "Instagram Feed",
           clicks / 10,
@@ -107,8 +107,8 @@ export function reelExample(t = ko) {
           plays,
           plays / 4,
           original
-            ? t("점심시간이 달라지는 도시락통", "A new lunch break")
-            : t("칸막이 분리 세척", "Removable divider"),
+            ? creative?.text ?? t("점심시간이 달라지는 도시락통", "A new lunch break")
+            : creative?.peerText ?? t("칸막이 분리 세척", "Removable divider"),
         ]);
       }
   }
@@ -116,7 +116,7 @@ export function reelExample(t = ko) {
 }
 
 // Fixed teaching dataset. No text or measurements from the visitor are used to predict lift.
-export function practiceWeek(google, t = ko) {
+export function practiceWeek(google, t = ko, creative) {
   const rows = [];
   for (let d = 0; d < 7; d++) {
     const date = addDays("2026-11-16", d);
@@ -125,15 +125,15 @@ export function practiceWeek(google, t = ko) {
       rows.push({
         date,
         adId: google ? (variant ? "870003" : "870001") : variant ? "91103" : "91101",
-        campaign: google ? t("가방 검색", "Bag search") : t("밀폐용기", "Food storage"),
+        campaign: google ? t("가방 검색", "Bag search") : creative?.campaign ?? t("밀폐용기", "Food storage"),
         group: google ? t("노트북 가방", "Laptop bags") : t("직장인", "Office workers"),
         creative: google
           ? variant
             ? t("15인치 노트북 가방", "15 inch laptop bag")
             : t("출근용 가방", "Work bags")
           : variant
-            ? t("손으로 열기", "One-hand demo")
-            : t("도시락 언박싱", "Lunchbox unboxing"),
+            ? creative?.variant ?? t("손으로 열기", "One-hand demo")
+            : creative?.name ?? t("도시락 언박싱", "Lunchbox unboxing"),
         segment: google ? t("휴대전화", "Mobile") : "Instagram Reels",
         cost: google ? 80000 : 60000,
         impressions: 4000,

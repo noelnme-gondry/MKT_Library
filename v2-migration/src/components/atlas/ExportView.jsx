@@ -1,6 +1,10 @@
 "use client";
-import {useLayoutEffect,useRef,useState} from "react";
+import {decisionRow,unitKind} from "./decisionModel";
+import {CostReview,OrderCheck} from "./OrderCheck";
+import {useLayoutEffect,useRef,useState,useMemo} from "react";
 import {FileUp,ChevronRight,ArrowRight,ArrowDown,CalendarDays} from "lucide-react";
+import {DiscoveryPanel,LimitedInsight} from "./DiscoveryPanel";
+import {discoverReport} from "./reportDiscovery";
 import {useLab} from "../guided/labState";
 import {OriginLink} from "../guided/Intake";
 import {AD_ACCEPT,readAdFile} from "@/lib/adTable";
@@ -20,8 +24,12 @@ function jump(ref,origin=document.activeElement){
 }
 export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  const {t,locale}=useLab();
- const {groups,leading,totals,basis,g,range,currency}=s;
- const [item,select]=useState(leading),[more,expand]=useState(false);
+ const {groups,totals,basis,g,range,currency}=s;
+ const finding=useMemo(()=>discoverReport(s),[s]);
+ const choice=decisionRow(s,finding);
+ const [confirmed,confirm]=useState(false);
+ const [item,select]=useState(choice||finding.item),[more,expand]=useState(false);
+ const [evidence,setEvidence]=useState(null);
  const [preview,previewOf]=useState(null),[issue,warn]=useState(""),[checking,check]=useState(false);
  const heading=useRef(null);
  const ticket=useRef(0),detail=useRef(null),list=useRef(null),top=useRef(null),daily=useRef(null),decision=useRef(null);
@@ -35,20 +43,17 @@ export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  const area=groups.find(x=>x.rows.includes(item));
  const full=groups.length>1;
  const members=s.sorted.filter(x=>x.attr===area.attr&&x.goal===area.goal);
- const bySpend=basis==="cost",low=leading.result===0&&leading.cost>0&&!s.missingConversion&&!full&&leading.goal;
+ const bySpend=basis==="cost",low=finding.kind==="zero";
  const value=v=>v==null?"—":(currency?currency+" ":"")+n(v);
  const metric=v=>bySpend?value(v):n(v);
  const weight=totals[basis];
  const title=bySpend?t("지출","Spend"):basis==="impressions"?t("노출","Impressions"):t("클릭","Clicks");
- const main=groups[0],fraction=weight?leading[basis]/weight:null;
- const headline=low?t("전체 지출의 "+pct(fraction)+" · 전환 0건","Zero conversions on "+pct(fraction)+" of spend"):
- full&&bySpend&&weight>0&&main.goal?t(main.label+" 목표에 "+pct(main.summary.cost/weight)+" 지출",pct(main.summary.cost/weight)+" of spend on "+main.label):
- totals.ctr!=null?t((g?"클릭 ":"링크 클릭 ")+n(totals.clicks)+"회 · 클릭률 "+pct(totals.ctr,3),n(totals.clicks)+(g?" clicks · ":" link clicks · ")+pct(totals.ctr,3)+" CTR"):
- title+" "+metric(weight);
+
  const period=nextExportPeriod(s);
  const asset=s.items.some(x=>x.ad);
  const missing=s.items.filter(x=>x.result===null).length;
- const click=(x,group)=>{
+ const click=(x,group,source=null)=>{
+  setEvidence(source);
   ticket.current++;warn("");check(false);previewOf(null);if(area.goal!==x.goal||area.attr!==x.attr)expand(false);
   select(x);jump(group&&group.rows.length>1?list:detail);
  };
@@ -80,7 +85,11 @@ export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  <button className="textBtn" data-upload="" onClick={()=>top.current.click()}><FileUp size={17}/>{busy?t("읽는 중","Reading"):t("파일 바꾸기","Replace file")}</button></div>
  {error&&<div tabIndex={-1} role="alert" id="atlasError" className="attention">{error} {t("이전 파일 유지","File retained")}</div>}
  <div className="source"><b>{g?"Google Ads":"Meta"}</b><span>{dates(range)||t("날짜 미기재","Undated")} · {t("기간 합계","Period totals")}</span></div>
- <h1 ref={heading} data-atlas-head="" tabIndex={-1}>{headline}</h1>
+ {confirmed&&<button type="button" className="textBtn" onClick={()=>{confirm(false);jump(heading)}}>{t("개별 목표로 돌아가기","Return to individual target")}</button>}
+ {choice&&!confirmed?<CostReview {...{s,row:choice,t,heading}} select={x=>click(x.anchor,null,x)}
+ spread={finding.left&&finding.right&&finding.kind!=="zero"?finding:null} compare={()=>{confirm(true);jump(heading)}}/>:
+ finding.left&&confirmed?<DiscoveryPanel snapshot={s} finding={finding} heading={heading} select={x=>click(x.anchor,null,x)}/>:
+ <LimitedInsight s={s} d={finding} t={t} heading={heading} select={x=>click(x.anchor,null,x)}/>}
  <div className="xpLine"><span>{n(s.items.length)}{t("행"," rows")}{s.excluded?" · "+t("합계 "+s.excluded+"행 제외",s.excluded+" total rows excluded"):""}</span>
  {low?<span>{t("전환 집계 지연과 캠페인 목표를 먼저 확인하세요.","Check reporting delay and campaign objectives first.")}</span>:
  full?<span>{t("목표·기여 설정이 다르면 단가도 따로 봅니다.","Unit costs are split by objective and attribution.")}</span>:null}
@@ -98,6 +107,12 @@ export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  {members.length>(full?3:6)&&<button className="textBtn" onClick={()=>expand(!more)}>{more?t("접기","Collapse"):t(members.length+"행 전부 보기","All "+members.length+" rows")} <ArrowDown size={14}/></button>}
  </section>
  <section className="xpEvidence" ref={detail} tabIndex={-1} aria-label={t("선택한 행의 근거","Selected row details")}>
+ {evidence?.rows.length>1&&<div className="rdRaw">
+ <b>{evidence.name} · {evidence.rows.length}{t("행 합계"," rows")}</b>
+ <span>{value(evidence.cost)} · {item.label} {n(evidence.result)}</span>
+ <small>{t("지출이 큰 행부터 보기","Rows by spend")}</small>
+ <div>{[...evidence.rows].sort((a,b)=>b.cost-a.cost).map(r=><button type="button" className="textBtn" key={r.row} aria-pressed={item===r} onClick={()=>click(r,null,evidence)}>#{r.row} · {n(r.cost)}</button>)}</div>
+ </div>}
  <div className="xpMeta"><span>{item.channel||item.label}</span><span>#{item.row}</span></div>
  <h2>{item.campaign}</h2>
  {item.ad&&<p>{item.ad}</p>}
@@ -105,6 +120,7 @@ export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  <dl className="xpNumbers" data-kpi="">
  {[[t("지출","Spend"),value(item.cost)],[item.label,n(item.result)],[t("건당 비용","Unit cost"),value(item.cpa)],[t("노출","Impressions"),n(item.impressions)],[g?t("클릭","Clicks"):t("링크 클릭","Link clicks"),n(item.clicks)],[g?"CTR":t("링크 CTR","Link CTR"),pct(item.ctr,3)]].map(([a,b],i)=><div key={i}><dt>{a}</dt><dd>{b}</dd></div>)}
  </dl>
+ {item!==choice&&unitKind(s,item)&&!item.ambiguous&&<OrderCheck key={item.row} compact row={item} orders={unitKind(s,item)==="orders"} unit={currency} t={t}/>}
  {item.result===0&&<small>{t("성과 0건 · 건당 비용을 구할 수 없어요.","Zero outcomes · unit cost cannot be calculated.")}</small>}
  <div className="xpGuide" onDrop={e=>{
    e.preventDefault();e.stopPropagation();
@@ -113,6 +129,9 @@ export function ExportView({snapshot:s,load,busy,error,read,advanced}){
  }}>
  {item.ambiguous?<p role="status">{t("같은 이름의 캠페인을 합치지 않았어요. 캠페인 ID 열을 추가해 첫 파일을 다시 열어 주세요.","Names repeat. These rows are separate. Reopen this file with campaign IDs.")}</p>:<>
  <h3><CalendarDays size={18}/>{t("이 캠페인에서 달라진 광고는?","Which ad changed in this campaign?")}</h3>
+ {finding.kind==="unlinked"&&<small>{t("메타 광고 관리자 → 열 맞춤 설정 → 링크 클릭 + 랜딩 페이지 조회","Meta Ads Manager → Customize columns → Link clicks + Landing page views")}</small>}
+ {finding.kind==="noConversions"&&<small>{t("Google Ads 캠페인 → 열 수정 → 전환수","Campaigns → Modify columns → Conversions")}</small>}
+ {s.missingCost&&<small>{t("Google Ads 캠페인 → 열 수정 → 비용","Campaigns → Modify columns → Cost")}</small>}
  <strong>{dates(period)||t("집계가 끝난 14일","14 complete days")} · {t("일별","Daily")}</strong>
  <p>{dailyRoute(g,t)}</p>
  <small>{g?t("캠페인, 광고그룹, 광고 ID, 통화 코드, 비용, 전환수, 노출수, 클릭수","Campaign, Ad group, Ad ID, Currency code, Cost, Conversions, Impressions, Clicks"):t("캠페인 이름, 광고 ID·이름, 보고 시작·종료, 지출 금액, 결과·결과 지표, 노출, 링크 클릭","Campaign name, Ad ID and name, Reporting starts/ends, Amount spent, Results, Result indicator, Impressions, Link clicks")}{item.campaignId?t(", 캠페인 ID",", Campaign ID"):""}{s.account?t(" · 기존 계정 열"," · same account field"):""}</small>

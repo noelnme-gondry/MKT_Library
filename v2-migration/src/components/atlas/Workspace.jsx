@@ -7,8 +7,7 @@ import {useGuided} from "../guided/context";
 import {OriginLink} from "../guided/Intake";
 import {DraftShelf} from "../guided/PlanDraft";
 import {useRecords,useRecordWarning} from "../guided/Journal";
-import {inspect,example,collect,probe,reviews} from "./model";
-import {practiceWeek} from "@/lib/messageExamples";
+import {inspect,example,exampleWeek,collect,probe,reviews} from "./model";
 import {monitorVisit} from "@/lib/monitorExploration";
 import {AD_ACCEPT,parseAdTable,readAdFile} from "@/lib/adTable";
 import {pendingMeta} from "@/lib/metaFirst";
@@ -19,6 +18,7 @@ import {RecordList,ReturnView} from "./Weeks";
 import {ToolFrame} from "./Explorer";
 import "./atlas.css";
 import {caseSelection} from "./scoutModel";
+import {readOrders,isLedger} from "./returnCohorts";
 import {Launch,Finding} from "./Scout";
 import {isSearchScope,termPriority,nextLook} from "./nextLook";
 import {queryEvidence} from "@/lib/messageEvidence";
@@ -46,6 +46,9 @@ function InputHelp({mode,close,openPaste,classic}){
  return <dialog ref={modal} className="atlasModal" aria-labelledby="fileTitle" onCancel={close}>
  <div className="between"><h2 id="fileTitle">{mode==="paste"?t("열 제목과 표 붙여넣기","Paste with headers"):t("리포트 받는 법","Get your export")}</h2><button onClick={close} aria-label={t("닫기","Close")}><X size={20}/></button></div>
  {mode==="paste"?<><textarea rows={7} aria-label={t("광고 표","Report rows")} value={text} onChange={e=>set(e.target.value)}/><button className="primary" disabled={!text.trim()} onClick={()=>openPaste(text)}>{t("표 분석","Analyze table")}</button></>:<>
+ <h3>{t("리텐션 · 주문 내역","Retention · order history")}</h3>
+ <p>{t("쇼핑몰 주문 관리에서 결제 완료 주문을 한 건당 한 행으로 받으세요. 취소·테스트 주문은 빼세요.","Export paid orders, one per row, without canceled or test transactions.")}</p>
+ <small>{t("주문번호, 익명 고객 ID, 주문일시(시간대 포함) · 선택 열은 고객군입니다. 월말 후 30일까지 집계가 끝난 두 달 이상을 넣어 주세요.","order_id, anonymous customer_id, ordered_at (with time zone), optional segment. Include two full months with 30 days of follow-up.")}</small>
  <h3>Meta</h3><p>{t("광고 관리자 → 광고 → 분석 데이터 → 시간 → 일 → CSV","Ads Manager → Ads → Breakdown → Time → Day → CSV")}</p>
  <small>{t("보고 시작·종료, 계정·광고 ID, 결과·결과 지표, 지출, 노출, 링크 클릭. 영상은 3초 조회와 ThruPlay, 위치 비교는 게재 위치를 추가하세요.","Include reporting dates, account and ad IDs, results and indicator, spend, impressions and link clicks. Add 3s plays, ThruPlay and placement.")}</small>
  <h3>Google Ads</h3><p>{t("광고 또는 검색어 → 분류 → 시간 → 일 → 다운로드 → CSV","Ads or Search terms → Segment → Time → Day → Download → CSV")}</p>
@@ -70,10 +73,11 @@ function heading(view,stage,t){
  return t(r.label+" "+(diff?num(Math.abs(diff))+"건 "+(diff<0?"감소":"증가"):"변화 없음"),r.label+" "+(diff?(diff<0?"down ":"up ")+num(Math.abs(diff)):"unchanged"));
 }
 function practiceResult(record,r,t){
- const rows=practiceWeek(r.google,t);
+ const rows=exampleWeek(r.google,t);
  return matchWeek(record,{source:{...r,start:rows[0].date,end:rows.at(-1).date},historyRows:rows});
 }
 function Desk({legacy}){
+ const [orders,setOrders]=useState(null);
  const {t,locale,state,update,href}=useLab();
  const {pending:incoming}=state;
  const demo=useMemo(()=>example("meta",t),[t]);
@@ -86,6 +90,7 @@ function Desk({legacy}){
  const inventory=useMemo(()=>view?collect(view):null,[view]);
  const records=useRecords().filter(r=>r.week&&!r.demo);
  const warning=useRecordWarning();
+ const orderPicker=useRef(null);
  const waiting=useRef(null),pick=useRef(null),ticket=useRef(0);
  const [error,fail]=useState(""),[help,popup]=useState(""),[over,drag]=useState(false),[busy,loading]=useState(false);
  const stage=state.atlas&&(state.atlas.input===pending.parsed||(!incoming&&!state.atlas.input))?state.atlas:{input:pending.parsed};
@@ -105,9 +110,10 @@ function Desk({legacy}){
  useLayoutEffect(()=>{live.current=true;return ()=>{live.current=false}},[]);
  const patch=changes=>update({atlas:{...stage,...changes}});
  function go(page,extra={}){
-   ticket.current++;loading(false);fail("");patch({page,...extra});focus();
+   ticket.current++;loading(false);fail("");patch({page,browse:false,...extra});focus();
  }
  function load(p,extra={}){
+   setOrders(null);
    renew(x=>x+1);
    ticket.current++;loading(false);fail("");
    update({pending:p,atlas:{input:p.parsed,...extra},tab:"file",screen:"input",classic:null,run:null,undo:incoming?{...incoming,before:null}:null});
@@ -120,7 +126,7 @@ function Desk({legacy}){
  function manual(){
   popup("");update({screen:"input",tab:"manual",pending:null,classic:null,undo:incoming});window.scrollTo(0,0);
  }
- async function read(files,text){
+ async function read(files,text,orderOnly=false){
    if(!text&&!files?.length)return;
    const expected=waiting.current;waiting.current=null;
    const n=++ticket.current;
@@ -129,6 +135,10 @@ function Desk({legacy}){
     if(files&&files.length>1)throw Error(t("CSV를 하나씩 열어 주세요.","Choose one CSV at a time."));
     const data=text?parseAdTable(text,locale):await readAdFile(files[0],locale);
     if(!live.current||ticket.current!==n)return;
+    if(launch&&!expected&&(orderOnly||isLedger(data))){
+      const months=readOrders(data,t);
+      setOrders(months);renew(x=>x+1);focus();return;
+    }
     // Secondary exports also work via drag-and-drop and the shared file picker.
     // Keep the ad report as the source of spend, outcomes and review identity.
     if((deep||edit)&&pending.sampleUpload&&data.google?.fields?.term&&r.level!=="term"){
@@ -185,10 +195,11 @@ function Desk({legacy}){
    }catch(e){if(live.current&&ticket.current===n){fail(e.message||t("파일을 읽을 수 없습니다.","Could not read this file."));reportFailure(n=>n+1)}}
    finally{if(live.current&&ticket.current===n)loading(false)}
  }
- const r=view?.source;
+ const r=view?.source||{google:!!snapshot?.g};
  const deep=page==="deep",edit=page==="edit",home=page==="list",book=page==="book";
- if(snapshot&&home)return <ExportView key={loadCount} {...{snapshot,pending,read,busy,error,load,advanced}}/>;
- if(!view)return legacy;
+ const launch=home&&(!incoming||stage.browse);
+ if(snapshot&&home&&!launch)return <ExportView key={loadCount} {...{snapshot,pending,read,busy,error,load,advanced}}/>;
+ if(!view&&!launch)return legacy;
  const step=deep||edit;
  const upload=()=>{waiting.current=null;pick.current?.click()};
  const open=({group,segment})=>{
@@ -200,8 +211,7 @@ function Desk({legacy}){
  const review=page==="week"&&record;
  const back=()=>go(edit?"deep":"list",{demo:null,wait:false,record:null});
  const action=deep&&pending.sampleUpload?t("내 광고로 비교","Use my report"):deep&&!pending.sampleUpload?t("CSV 추가·교체","Add or replace CSV"):t("내 리포트 열기","Open report");
- const launch=home&&!incoming;
- const examples=<div className="switch networks">{["meta","google"].map((n,i)=><button key={n} data-example={n} aria-pressed={!launch&&!!pending.sampleUpload&&(i?!!r.google:!r.google)} onClick={()=>load(example(n,t))}>{i?"Google":"Meta"} {t("예시","sample")}</button>)}</div>;
+ const examples=<div className="switch networks">{["meta","google"].map((n,i)=><button key={n} data-example={n} aria-pressed={!launch&&!!pending.sampleUpload&&(i?!!r.google:!r.google)} onClick={()=>load(example(n,t))}>{i?"Google":"Meta"} {launch?t("실습 그래프","simulation"):t("예시","sample")}</button>)}</div>;
  return <main id="main-content" className="atlasDesk" tabIndex={-1} data-page={page} data-over={over} onDragOver={e=>{e.preventDefault();drag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))drag(false)}} onDrop={e=>{e.preventDefault();drag(false);waiting.current=null;read(e.dataTransfer.files)}}>
  <input type="file" hidden ref={pick} accept={AD_ACCEPT} aria-label={t("광고 보고서 파일","Ad report file")} onCancel={()=>{waiting.current=null}} onChange={e=>{read(Array.from(e.target.files));e.target.value=""}}/>
  {help&&<InputHelp mode={help} openPaste={text=>read(null,text)} classic={manual} close={()=>popup("")}/>}
@@ -216,8 +226,18 @@ function Desk({legacy}){
  {error&&<div className="attention" role="alert" id="atlasError" tabIndex={-1}>{error}　{t("기존 화면을 유지했어요.","Previous view retained.")} <button onClick={()=>popup("help")}>{t("필요한 열","Required columns")}</button></div>}
  {warning&&<p role="alert">{t("일부 저장 기록을 읽지 못했습니다.","Some saved records are unavailable.")}</p>}
  {home&&<><DraftShelf/>{!launch&&records.length>0&&<button className="resume" onClick={()=>choose(records[0])}><CalendarClock size={19}/><b>{t("다음 주 비교","Next check")}</b><span>{records[0].week.name} · {span(nextWindow(records[0].period))}</span><ArrowRight size={18}/></button>}</>}
- {launch?<Launch records={records} choose={choose} upload={upload} popup={popup} examples={examples} openWatch={r=>{waiting.current=r;pick.current?.click()}}
- begin={(p,row)=>load(p,caseSelection(p,row,t))}/>:<>
+ {launch&&incoming&&<button type="button" className="resume" data-reopen-input="" onClick={()=>go("list")}>
+  <ArrowLeft size={17}/><b>{t("열어둔 리포트로 돌아가기","Return to open report")}</b>
+  <span>{pending.sampleUpload?t("예시","Example"):t("내 파일","My file")} · {snapshot?.g||r?.google?"Google Ads":"Meta"}</span>
+ </button>}
+ {launch&&<input hidden ref={orderPicker} type="file" accept={AD_ACCEPT} onChange={e=>{read(Array.from(e.target.files),null,true);e.target.value=""}}/>}
+ {launch?<Launch openOrders={()=>orderPicker.current?.click()} key={loadCount} orders={orders} onClear={()=>{setOrders(null);focus()}} records={records} choose={choose} upload={upload} popup={popup} openWatch={r=>{waiting.current=r;pick.current?.click()}}
+ begin={(p,row,query,form)=>{
+  const target=caseSelection(p,row,t);
+  if(target.terms?.terms[query]){target.pick=query;target.compareTitle=true;}
+  if(form){target.page="edit";target.form=form;}
+  load(p,target);
+ }}/>:<>
  {(!book&&(!review||record.demo))&&<ol className="scSteps" aria-label={t("진행 단계","Progress")}>{[t("발견","Find"),t("이유 확인","Explore"),t("시행안","Plan"),t("7일 뒤","Review")].map((item,i)=><li key={item} aria-current={i===(home?0:deep?1:edit?2:3)?"step":undefined}>{item}</li>)}</ol>}
  <div className="heading">
  <div>
@@ -266,7 +286,7 @@ export default function Workspace({children,switchLanguage,localePath,legacy}){
  const main=path==="/"&&!board;
  const show=main&&(!screen||screen==="home"||screen==="atlas"||(screen==="input"&&p&&!classic));
  const jump=page=>{
-  update({screen:"atlas",classic:null,atlas:{...(state.atlas?.input===p?.parsed?state.atlas:{}),input:p?.parsed,page}});
+  update({screen:"atlas",classic:null,atlas:{...(state.atlas?.input===p?.parsed?state.atlas:{}),input:p?.parsed,page,browse:page==="list"&&!!p}});
   if(main)focus();
  };
  const header=<header className="atlasNav">

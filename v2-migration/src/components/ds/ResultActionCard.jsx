@@ -26,6 +26,7 @@ import { encodeSharePayload, shareUrlFromPayload } from "@/lib/decisionShare";
 import { localizedTool } from "@/lib/toolConnections";
 import DownloadHub from "@/components/ds/DownloadHub";
 import { VisualResult } from "../atlas/Explorer";
+import { useInstallGoal } from "../atlas/useInstallGoal";
 import { AnalysisExportProvider } from "@/lib/analysis-export/AnalysisExportContext";
 import { buildAnalysisExportPayload } from "@/lib/analysis-export/exportContract";
 import ResultChange from "./ResultChange";
@@ -103,6 +104,7 @@ export default function ResultActionCard({
   reportBlock = null,
   workbookExport = null,
   visualData = null,
+  dailyInstalls = null,
   scopeEvidence = null,
   // 다운로드 설정(lib/analysis-export/exportOptions) — PNG 머리글·보고서 구획·파일 이름. 없으면 기존 동작.
   exportOptions: explicitExportOptions = null,
@@ -142,17 +144,24 @@ export default function ResultActionCard({
   const shareToolTitle = locale === "en"
     ? (localizedTool(toolId, "en")?.title || findMeta(toolId)?.title || shareTitle || toolId)
     : (findMeta(toolId)?.title || shareTitle || toolId);
+  const installGoal = useInstallGoal(
+    process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS === "1" && toolId === "5-3" && resultState === "ready" ? dailyInstalls : null,
+    csvData, inputSignature, resultScope, locale,
+  );
+  // A planning target belongs to this report snapshot only. Keep it out of
+  // the share URL, automatic findings and recorded decisions.
+  const reportGoal = installGoal?.stat ? installGoal : null;
   const generatedReportBlock = useMemo(() => reportBlock || reportBlockFromResultCard({
     toolId,
     toolTitle: shareToolTitle,
     headline,
-    points,
-    stats,
+    points: reportGoal ? [{ text: reportGoal.review }, ...points] : points,
+    stats: reportGoal ? [...stats, reportGoal.stat] : stats,
     ...reportInputStamp(csvData, inputSignature),
     locale,
     dataGroup: TOOL_GROUP[toolId],
     scope: resultScope,
-  }), [reportBlock, toolId, shareToolTitle, headline, points, stats, csvData, inputSignature, locale, resultScope]);
+  }), [reportBlock, toolId, shareToolTitle, headline, points, stats, csvData, inputSignature, locale, resultScope, reportGoal]);
   const generatedFinding = useMemo(() => findingFromResultCard({
     toolId,
     tone,
@@ -166,7 +175,7 @@ export default function ResultActionCard({
   }), [toolId, tone, headline, points, stats, inputSignature, locale, resultScope]);
   // 보고서는 판단 가능한 결과만 수집한다. 표본 부족·차단·미결론 결과를
   // "결론"으로 보관하면 다음 주 검토에서 실제 판단처럼 보이기 때문이다.
-  const canCollectReport = Boolean(generatedReportBlock && resultState === "ready");
+  const canCollectReport = Boolean(generatedReportBlock && resultState === "ready" && !installGoal?.error);
   const reportAdded = reportContainsBlock(reportDraft?.blocks, generatedReportBlock);
   const reportControl = useRef(null);
   const focusReport = useRef(false);
@@ -324,7 +333,7 @@ export default function ResultActionCard({
   return (
     <AnalysisExportProvider value={canExportWorkbook ? analysisExport : null}>
     {process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS==="1" && toolId!=="5-31" &&
-      <VisualResult id={toolId} lang={locale} source={dataSource} state={resultState} visual={visualData} report={coreFigure?.props?.report} scope={resultScope}
+      <VisualResult id={toolId} installGoal={installGoal} reportControl={canCollectReport ? reportControl : null} lang={locale} source={dataSource} state={resultState} visual={visualData} report={coreFigure?.props?.report} scope={resultScope}
         {...{csvData,headline,workbookExport,stats}}/>}
     <section ref={cardRef} data-mobile-task=".result-action-card" className={`result-action-card ${tone}`} style={style} aria-labelledby={headline ? headingId : undefined} aria-label={!headline && typeof resolvedTitle === "string" ? resolvedTitle : undefined}>
       <div className="result-action-card__head">
@@ -438,6 +447,10 @@ export default function ResultActionCard({
           다운로드와 나란히 서서, 결과를 읽는 자리에서 시각적으로 가장 강한 것이
           유틸리티 버튼 다섯이었다(§5.3 "동급으로 보이는 CTA 여럿" · §5.5 "다음 행동 1개"). */}
       {shareError && <p role="alert">{shareError}</p>}
+      {reportGoal && canCollectReport && <div className="apReportGoal" id={headingId + "-report-goal"} data-report-goal="">
+        <b>{reportGoal.stat.label} {reportGoal.stat.value}</b> · {reportGoal.stat.detail}
+        <p>{reportGoal.review}</p>
+      </div>}
       {(canShareDecision || canCollectReport || canOpenDecisionReview) && (
         <div className="result-action-card__utilities" role="group" aria-label={locale === "en" ? "More actions for this result" : "이 결과로 더 할 수 있는 것"}>
           {canShareDecision && (
@@ -451,12 +464,14 @@ export default function ResultActionCard({
           {canCollectReport && (
             reportAdded ? (
               <Link ref={reportControl} data-report-action="" className="btn ghost"
+                aria-describedby={reportGoal ? headingId + "-report-goal" : undefined}
                 onNavigate={() => rememberReportOrigin(reportControl.current, generatedReportBlock, locale)}
                 href={locale === "en" ? "/en/weekly-report" : "/weekly-report"}>
                 <FilePlus2 size={16} aria-hidden="true" />{locale === "en" ? "✓ Open report" : "✓ 보고서 열기"}
               </Link>
             ) : (
-              <button ref={reportControl} data-report-action="" className="btn ghost" type="button" onClick={collectForReport}>
+              <button ref={reportControl} data-report-action="" className="btn ghost" type="button" onClick={collectForReport}
+                aria-describedby={reportGoal ? headingId + "-report-goal" : undefined}>
                 <FilePlus2 size={16} aria-hidden="true" />{locale === "en" ? "Add to report" : "보고서에 추가"}
               </button>
             )

@@ -7,6 +7,7 @@ import { blogSelfCheckFor } from "@/lib/blogSelfCheck";
 import { blogSelfCheckNext } from "@/lib/blogSelfCheckNext";
 import { productEventKey, trackProductEvent, trackProductEventOnce } from "@/lib/analytics";
 import { inlineCalculatorForBlog } from "@/lib/contentToolRegistry";
+import {topicOf} from "@/components/atlas/topicRoutes";
 import BlogPracticeLink from "./BlogPracticeLink";
 
 export function useBlogCtaView(slug, locale, placement, toolId) {
@@ -46,6 +47,10 @@ export function BlogSampleButton({ slug, locale = "ko", placement = "article_ent
 }
 export default function BlogConversionEntry(props) {
   const lab = useGuided();
+  // The native article form already checks for open files and restores reading position.
+  if (process.env.NEXT_PUBLIC_PLAYBOOK_ATLAS === "1" && props.sample && topicOf(props.toolId)) {
+    return <OriginalEntry {...props} />;
+  }
   if (lab && modeFor(props.slug)) return lab.entry;
   return <><OriginalEntry {...props}/>{lab?.entry}</>;
 }

@@ -15,9 +15,10 @@ const total=row=>row.some((v,i)=>i<4&&/^(total|총계|합계|전체)\s*[:：]/i.
 function fieldMap(data){
  const f=data.google?.fields||metaHeaders(data.headers);
  if(!f)return null;
- const names={...f,campaign:f.campaign||f.campaignName,ad:f.ad||f.adName,accountId:f.accountId||f.account,accountName:f.accountName||(!data.google&&f.account)};
+ const impressionHeaders=data.headers.filter(h=>/^(impressions?|노출수?)$/.test(norm(h)));
+ const names={...f,impressions:f.impressions||(!data.google&&impressionHeaders.length===1?impressionHeaders[0]:""),campaign:f.campaign||f.campaignName,ad:f.ad||f.adName,accountId:f.accountId||f.account,accountName:f.accountName||(!data.google&&f.account)};
  const indices=Object.fromEntries(Object.entries(names).map(([k,v])=>[k,data.headers.indexOf(v)]));
- return {f,get:(row,k)=>row[indices[k]]?.trim()||""};
+ return {f:names,get:(row,k)=>row[indices[k]]?.trim()||""};
 }
 function amount(raw,count,at,t){
  if(none(raw))return null;
@@ -77,7 +78,7 @@ export function exportSnapshot(p,t){
    if(none(goal))goal="";
    const result=goal?(g&&!f.result?clicks:number("result",!g)):null;
    const label=!goal?t("목표 미기재","Unspecified goal"):g?f.result?t("전환","Conversions"):t("클릭","Clicks"):objectiveName(goal,t);
-   return {row:i+1,campaign,campaignId,ad,segment,label,goal,attr:getAt("attribution"),channel:getAt("type"),cost,impressions,clicks,result,cpa:ratio(cost,result),ctr:ratio(clicks,impressions)};
+   return {row:i+1,campaign,campaignId,ad,adId:getAt("adId"),adSet:getAt("adSetId")||getAt("adSet"),segment,label,goal,attr:getAt("attribution"),channel:getAt("type"),cost,impressions,clicks,result,cpa:ratio(cost,result),ctr:ratio(clicks,impressions)};
  });
  if(!items.length||items.every(x=>x.cost==null&&x.clicks==null&&x.impressions==null))return null;
  const names=new Map();

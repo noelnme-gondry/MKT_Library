@@ -308,6 +308,22 @@ describe("CsvUploader render smoke", () => {
     expect(container.querySelector('[role="status"]')).toBe(statusBefore);
   });
 
+  it("lets Atlas restore focus only after the failed import releases the picker", async () => {
+    seedWithData();
+    let finish;
+    Papa.parse.mockImplementation((_file, options) => { finish = options.complete; });
+    const observed = [];
+    const { container } = render(<CsvUploader toolId="5-3" entryVariant="atlas-quick" showToolGuide={false}
+      onImportFailed={({ state }) => observed.push([state, container.querySelector("[data-own-picker]").disabled])} />);
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [new File([" "], "retry.csv", { type: "text/csv" })] },
+    });
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    expect(container.querySelector("[data-own-picker]").disabled).toBe(true);
+    await act(async () => finish({ data: [] }));
+    expect(observed).toEqual([["empty_file", false]]);
+  });
+
   it("tracks an empty import failure without sending the filename or values", async () => {
     useAppStore.setState({ demoDisabled: true, csvClearedByGroup: { efficiency: true } });
     window.gtag = vi.fn();

@@ -1,4 +1,6 @@
 "use client";
+import {createPortal} from "react-dom";
+import {IntakeSlot} from "./atlas/IntakeSlot";
 import MappingEditorDialog from "@/components/ds/MappingEditorDialog";
 import { accountRequest } from "@/lib/account/accountClient";
 import { applyAccountMappings } from "@/lib/account/mappingContract";
@@ -289,6 +291,7 @@ export default function CsvUploader({
   // 여는 곳(5-2 대시보드)과 업로드 자체가 할 일인 곳(주간 리뷰의 다음 기간 업로드)은 false.
   collapseWhenAnalyzed = true,
 }) {
+  const slot = React.useContext(IntakeSlot);
   const T = CSV_COPY[locale] || CSV_COPY.ko;
   const launchSample = useSampleAnalysis(locale);
   // 가이드가 있으면 예시 데이터 버튼은 가이드가 소유한다(아래 중복 블록 차단).
@@ -321,6 +324,20 @@ export default function CsvUploader({
   const [isStartingAnalysis, setIsStartingAnalysis] = useState(false);
   const [importAnnouncement, setImportAnnouncement] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const quick = entryVariant === "atlas-quick";
+  const pendingRetry = useRef(null);
+  // A worker can finish before React has enabled the picker again. Atlas
+  // returns focus on failure, so notify it after that DOM update.
+  useEffect(() => {
+    if (isImporting || !pendingRetry.current) return;
+    const failure = pendingRetry.current;
+    pendingRetry.current = null;
+    onImportFailed?.(failure);
+  }, [isImporting, errorMsg, onImportFailed]);
+  const notifyFailure = failure => {
+    if (quick) pendingRetry.current = failure;
+    else onImportFailed?.(failure);
+  };
   // 구글 시트 연동 상태(§sheet refresh/change UX). refreshingSheet=재조회 중,
   // sheetChangeOpen=hasFile 화면에서 "시트 변경" 눌러 URL 폼을 다시 펼친 상태.
   const [refreshingSheet, setRefreshingSheet] = useState(false);
@@ -362,7 +379,7 @@ export default function CsvUploader({
   const reportImportFailure = ({ message, source, state }) => {
     setErrorMsg(message);
     trackImportFailure(source, state);
-    onImportFailed?.({ source, state });
+    notifyFailure({ source, state });
   };
 
   useEffect(() => {
@@ -472,6 +489,7 @@ export default function CsvUploader({
   };
 
   const processFile = async (file) => {
+    pendingRetry.current = null;
     setErrorMsg("");
     setImportAnnouncement("");
     setIsImporting(true);
@@ -618,7 +636,7 @@ export default function CsvUploader({
     setIsImporting(false);
     setErrorMsg("");
     setImportAnnouncement("");
-    onImportFailed?.({ source: "csv", state: "cancelled" });
+    notifyFailure({ source: "csv", state: "cancelled" });
   };
 
   // 시트도 일반 업로드와 같은 prepare 경로를 탄다. 즉, 같은 헤더의 이전 매핑 recipe를
@@ -824,7 +842,8 @@ export default function CsvUploader({
     : semanticBindingsFromLegacyMapping(csvData.mapping);
   const semanticEligibility = evaluateV2Eligibility({ toolId, bindings: semanticBindings });
 
-  if (!hasFile) {
+  if (!hasFile || quick) {
+    const localInput = <input type="file" accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden ref={fileInputRef} onChange={handleFileChange} disabled={!isHydrated || isImporting} />;
     const sheetEntry = <GoogleSheetConnect
       onLoaded={handleSheetLoaded}
       onImportStart={() => {
@@ -845,7 +864,7 @@ export default function CsvUploader({
             preserves one live region while upload state changes. */}
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{isImporting ? T.importing : importAnnouncement}</div>
         {showGuide && <CsvGuide toolId={toolId} analyticsToolId={eventToolId} onTryExample={handleLoadDemo} locale={locale} helpAction={<VideoHelpButton topic="import" locale={locale}>{locale === "en" ? "How to upload" : "업로드 방법 보기"}</VideoHelpButton>} />}
-        {!actionsAbove && helpEntry && <div className="tutorial-upload-entry">{helpEntry}</div>}
+        {!quick && !actionsAbove && helpEntry && <div className="tutorial-upload-entry">{helpEntry}</div>}
         {pendingWorkbook ? (
           <section className="required-banner" style={{ borderLeftColor: "var(--primary)" }}>
             <strong>{T.workbookTitle}</strong>
@@ -871,6 +890,16 @@ export default function CsvUploader({
               <button className="ab-pill" onClick={cancelPendingImport}>{T.cancelImportBtn}</button>
             </div>
           </section>
+        ) : quick ? (
+          <>
+            <button type="button" data-own-picker="" disabled={!isHydrated || isImporting} onClick={() => fileInputRef.current?.click()}>
+              {isImporting ? T.importing : hasFile && !isDemo
+                ? (locale === "en" ? "Replace CSV or Excel" : "CSV · Excel 교체")
+                : (locale === "en" ? "Open my CSV or Excel" : "내 CSV · Excel 열기")}
+            </button>
+            {localInput}
+            {isImporting && <button type="button" className="ab-pill" onClick={cancelActiveImport}>{T.cancelActiveImportBtn}</button>}
+          </>
         ) : (
           <>
         {actionsAbove && <div className="csv-upload-entry-toolbar">{sheetEntry}{templateEntry}{helpEntry}</div>}
@@ -907,7 +936,7 @@ export default function CsvUploader({
           <div className="csv-drop-sub">{T.dropSub}</div>
         </button>
         <p id={fileHintId} className="csv-drop-sub">{T.dropSizeHint}</p>
-        <input type="file" accept=".csv,text/csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden ref={fileInputRef} onChange={handleFileChange} disabled={!isHydrated || isImporting} />
+        {localInput}
         {!actionsAbove && templateEntry && <div className="csv-upload-quick-actions">{templateEntry}</div>}
         {isImporting && <button type="button" className="ab-pill" onClick={cancelActiveImport} style={{ marginTop: "10px" }}>{T.cancelActiveImportBtn}</button>}
         {!actionsAbove && sheetEntry}
@@ -1359,6 +1388,19 @@ export default function CsvUploader({
         </div>
       )}
 
+      {slot && slot.dataset.readyFor === toolId && !isAnalyzed && !isDemo && !mappingReviewActionLabel &&
+        createPortal(mappingNeedsAttention ? (
+          <span role="status">{missing.length
+            ? (locale === "en" ? "Connect these columns first — " : "먼저 연결할 열 · ") + missing.map(group =>
+              group.split("|").map(key => localizedStandardFieldLabel(key, locale)).join(locale === "en" ? " or " : " 또는 ")).join(" · ")
+            : mappedInputError || (locale === "en" ? "Check the source and column matches before analysis." : "분석 전 원본과 열 연결을 확인하세요.")}</span>
+        ) : <>
+          <span>{Object.entries(csvData.mapping).filter(([, key]) => requiredFieldKeys.has(key))
+            .map(([header, key]) => <small key={header}>{header} → {localizedStandardFieldLabel(key, locale)}</small>)}</span>
+          <button type="button" className="csv-analysis-action" data-quick-confirm="" onClick={confirmAnalysis} disabled={isImporting || isStartingAnalysis}>
+            {T.analyzeBtn}
+          </button>
+        </>, slot)}
       {(isRouterMode || missing.length === 0) && !analysisBlocked && !mappingReviewActionLabel && (
         isAnalyzed ? (
           <div className="csv-analysis-cta-row is-analyzed">

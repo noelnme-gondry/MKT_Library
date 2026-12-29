@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { readExperimentCounts, posteriorDirection, participantBudget, reviewExperimentRows, describeExperimentIssues, binaryReadout, formatExperimentP } from "./experimentReadout";
+import { validateExperimentImport, readExperimentCounts, posteriorDirection, participantBudget, reviewExperimentRows, describeExperimentIssues, binaryReadout, formatExperimentP } from "./experimentReadout";
 import { cleanToolInputs } from "./analysis-settings/toolInputs";
 import { FOLLOWUP_INPUTS } from "./recipe/followupInputs";
 import { STATS } from "@/utils/abTestMath";
@@ -15,6 +15,13 @@ describe("CSV and manual cross-check", () => {
   });
   const first = { is_control:"1", numerator:"100", denominator:"1,000" };
   const second = { is_control:"0", numerator:"120", denominator:"1000" };
+  it.each(["ko","en"])("uses one import check for samples and the column editor (%s)", locale => {
+    const read = (mappedRows, replacing) => validateExperimentImport({mappedRows}, locale, replacing);
+    expect(read([first, second], true)).toBeNull();
+    expect(read([{ cost:"10" }], false)).toBeNull();
+    expect(read([{ cost:"10" }], true)).toMatch(/기존 결과|Previous results/);
+    expect(read([first, {...second, is_control:"unknown"}], true)).toMatch(/기존 결과|Previous results/);
+  });
   it.each([["1","0"], [true,false], ["y","N"], ["yes"," no "], [1,0]])("recognizes explicit flags %s / %s", (a,b) => {
     const csv = reviewExperimentRows([{...first,is_control:a}, {...second,is_control:b}]);
     expect(csv.counts).toEqual(readExperimentCounts(normal).counts);

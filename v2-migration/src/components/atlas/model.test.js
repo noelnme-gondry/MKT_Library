@@ -1,7 +1,6 @@
 import {describe,it,expect} from "vitest";
-import {example,inspect,collect,probe,reviews} from "./model";
+import {example,exampleWeek,inspect,collect,probe,reviews} from "./model";
 import {planBaseline} from "@/lib/planDraft";
-import {practiceWeek} from "@/lib/messageExamples";
 import {weeklyReading} from "@/lib/weeklyDecision";
 
 function analyze(network,t) {
@@ -27,7 +26,7 @@ describe("Atlas · V2 report and weekly contracts",()=>{
     const {ctx,segment,view}=analyze(network,t);
     expect(ctx.pending.sampleUpload).toBeTruthy();
     const record=planBaseline(ctx,segment,network==="google"?"ctr":"hook");
-    const rows=practiceWeek(view.source.google,t);
+    const rows=exampleWeek(view.source.google,t);
     const after={source:{...view.source,start:rows[0].date,end:rows.at(-1).date},historyRows:rows};
     expect(reviews(after,[record],false)).toHaveLength(0);
     const [{result}]=reviews(after,[record],true);

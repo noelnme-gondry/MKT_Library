@@ -2,10 +2,12 @@
 import {useMemo,useState} from "react";
 import {ArrowRight,ArrowUpRight,ChevronRight,ChevronDown,FileUp,ClipboardPaste,CalendarClock,LockKeyhole,MousePointer2,BookOpen,ChartNoAxesCombined} from "lucide-react";
 import Link from "next/link";
+import DecisionLab from "./DecisionLab";
+import {weeklyDiscovery} from "./reportDiscovery";
 import {useGuided,percent} from "../guided/context";
 import {historyFor} from "@/lib/adAttempts";
 import {nextWindow} from "@/lib/weeklyLoop";
-import {exampleStory,mainFinding,summaryGap,stages,topicMetric} from "./scoutModel";
+import {exampleStory,mainFinding,stages,topicMetric} from "./scoutModel";
 import {labels,format,span,num} from "./Plots";
 
 // The line tracks relative change at each distinct step, not raw counts or
@@ -84,26 +86,24 @@ function NextWatch({record,records,choose,upload}){
  {reviewed&&<small>{peer?span(win)+" · "+t("동일 기간 두 광고","Same week, two ads"):t("건당 비용 비교","Unit cost comparison")}</small>}
  <button type="button" className="primary" data-revisit="" onClick={()=>upload(record)}><FileUp size={18}/>{reviewed?t("같은 기간 CSV로 다시 확인","Recheck this period"):t("다음 주 일별 파일로 비교","Compare next week’s daily file")}</button></div></section>
 }
-export function Launch({records,choose,upload,openWatch,popup,begin,examples}){
+export function Launch({records,choose,upload,openWatch,popup,begin,orders,onClear,openOrders}){
  const {t,href}=useGuided();
- const [net,pick]=useState("meta");
  return <>
  {records[0]&&<NextWatch records={records} record={records.find(x=>!x.attempt?.seen)||records[0]} choose={choose} upload={openWatch}/>}
- <div className="scLaunch" data-repeat-visit={!!records.length}>
- <section className="scIntro">
- <h1 tabIndex={-1} data-atlas-head="">{records.length?t("다른 광고 살펴보기","Review other ads"):t(<>이번 주엔 어떤 광고를<br/>먼저 봐야 할까요?</>,<>Which ad needs<br/>attention this week?</>)}</h1>
- <p>{t(<>메타·구글 리포트 한 장으로 비용이 오른 광고와 <br/>어느 지표에서 차이가 났는지 찾아보세요.</>,<>Open a Meta or Google Ads report to see where costs rose and what changed.</>)}</p>
+ <DecisionLab {...{begin,orders,onClear}} upload={openOrders}/>
+ <section className="flImport">
+ <div>
+ <h2>{t("내 데이터로 확인하기","Use my own data")}</h2>
+ <small><LockKeyhole size={14}/>{t("주문 · Meta · Google Ads  /  이 기기에서 분석","Orders · Meta · Google Ads  /  On this device")}</small>
+ </div>
  <div className="scDrop">
- <button className="primary" data-upload="" onClick={upload}><FileUp size={19}/>{t("내 광고 CSV · Excel 열기","Open my ads CSV · Excel")}</button>
+ <button className="primary" data-upload="" onClick={upload}><FileUp size={19}/>{t("CSV · Excel 열기","Open CSV · Excel")}</button>
  <button className="textBtn" onClick={()=>popup("paste")}><ClipboardPaste size={17}/>{t("표 붙여넣기","Paste table")}</button>
+ <button className="scGuide" onClick={()=>popup("help")}>{t("리포트 받는 법","Get a report")}<ChevronDown size={15}/></button>
  </div>
- <small><LockKeyhole size={14}/>{t("이 기기에서 분석 · 원본 CSV 저장 안 함","Analyzed locally · original CSV never saved")}</small>
- <button className="scGuide" onClick={()=>popup("help")}>{t("처음이라면, 리포트 받는 법","How to get your first report")}<ChevronDown size={15}/></button>
  </section>
- <Challenge network={net} select={pick} begin={begin}/>
- </div>
- <nav className="scBrowse">{examples}
- <Link href={href("/blog")}><BookOpen size={17}/>{t("광고 분석 가이드","Read the guides")}<ArrowUpRight size={15}/></Link>
+ <nav className="scBrowse">
+ <Link href={href("/blog")}><BookOpen size={17}/>{t("분석 가이드","Read the guides")}<ArrowUpRight size={15}/></Link>
  <Link href={href("/start")}><ChartNoAxesCombined size={17}/>{t("분석 도구 찾기","Browse analysis tools")}<ArrowUpRight size={15}/></Link></nav>
  </>
 }
@@ -113,16 +113,35 @@ export function Finding({view,rows,stage,open,upload,guide}){
  const {top,all,loss,selected,narrow,compared}=mainFinding(view,rows,key,stage.day);
  const names=labels(view.source,t),fmt=format(key,unit);
  if(!view.pair){
-  const gap=summaryGap(rows),price=format("cpa",unit);
+  const x=rows.filter(x=>x.b.cost>0).sort((a,b)=>b.b.cost-a.b.cost)[0],price=format("cpa",unit);
   return <section className="scTotal"><div>
-  <b>{t("기간 합계 · 지난주 대비는 미확인","Totals only · no weekly comparison")}</b>
-  {gap&&<><h2>{gap.equalSpend?t("지출은 같은데 성과는 "+num(gap.gap)+"건 차이","Same spend, "+num(gap.gap)+" outcomes apart"):t("같은 기간의 건당 비용 차이","Unit cost across this period")}</h2>
-  {[gap.top,gap.low].map((x,i)=><button key={i} onClick={()=>open(x)}><span>{x.group.name} {x.segment}</span><b>{price(x.b.cpa)}</b><ChevronRight size={15}/></button>)}</>}
-  </div><div><strong>{t("언제부터 차이가 났을까요?","When did the gap start?")}</strong>
+  <b>{t("기간 합계 · 전주 대비 미확인","Totals · no prior week")}</b>
+  {x&&<><h2>{t("지출이 가장 큰 대상","Largest spend")}</h2>
+  <button onClick={()=>open(x)}><span>{x.group.name} {x.segment}</span>
+   <b>{price(x.b.cost)} · {names.result} {num(x.b.result)}</b><ChevronRight size={15}/></button></>}
+  </div><div><strong>{t("지난주와 달라진 날은?","What changed this week?")}</strong>
   <p>{view.source.google?t("Google Ads → 분류 → 시간 → 일","Google Ads → Segment → Time → Day"):t("Meta 광고 관리자 → 분석 데이터 → 시간 → 일","Ads Manager → Breakdown → Time → Day")} · {t("완료된 14일","14 complete days")}</p>
   <button data-refresh-period="" className="primary" onClick={upload}>{t("일별 CSV로 이어보기","Continue with a daily CSV")}<FileUp size={16}/></button>
   <button className="textBtn" onClick={guide}>{t("필요한 열 보기","Check columns")}</button>
   </div></section>
+ }
+ const signal=key==="result"&&!selected?weeklyDiscovery(view,rows):null;
+ if(signal){
+  const {row:x,kind}=signal;
+  const cost=format("cost",unit);
+  const caption=kind==="lost"?t("지출이 있는데 성과가 0건이 됐어요","Still spending, now zero results"):
+   kind==="clicks"?t("클릭은 늘었는데 성과는 줄었어요","More clicks, fewer results"):
+   kind==="cheap"?t("클릭은 싸졌는데 성과 한 건은 비싸졌어요","Cheaper clicks, costlier outcomes"):
+   kind==="flat"?t("같은 지출에 성과가 줄었어요","Same spend, fewer results"):
+   t("더 썼는데 성과가 줄었어요","More spend, fewer results");
+  const price=kind==="cheap",traffic=kind==="clicks";
+  const fields=[price?"cpc":traffic?"clicks":"cost",price?"cpa":"result"];
+  return <button data-week-finding={kind} data-recommend-ad="" className="scFinding quickLook" onClick={()=>open(x)}>
+   <span><small>{x.group.name||x.group.code} {x.segment}</small><strong>{caption}</strong></span>
+   <span className="rdWeek">{fields.map(k=>{
+     const n=k==="clicks"||k==="result"?num:cost;
+     return <span key={k}>{k==="cpc"?"CPC":names[k]}　{n(x.a[k])} → {n(x.b[k])}</span>;
+   })}</span><b>{t("변화 살펴보기","Explore change")}<ArrowRight size={16}/></b></button>;
  }
  if(!top)return <div className="scEmpty">{compared?t("비교 가능한 대상에서 이 지표의 악화가 보이지 않아요.","No adverse change on this metric for comparable items."):t("두 기간 모두 집행한 광고인지 확인하세요. 값이 없는 구간은 비교를 보류합니다.","Check coverage across both weeks. Missing values prevent comparison.")}</div>;
  const txt=all?t("감소한 "+num(loss)+"건이 모두 여기서 나왔어요","All "+num(loss)+" lost outcomes came from here"):
