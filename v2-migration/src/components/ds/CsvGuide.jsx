@@ -59,14 +59,14 @@ const GUIDE_COPY = {
   },
 };
 
-export default function CsvGuide({ toolId, onDownloadTemplate, onTryExample = null, locale = "ko", helpAction = null, compact = false }) {
+export default function CsvGuide({ toolId, analyticsToolId = toolId, onDownloadTemplate, onTryExample = null, locale = "ko", helpAction = null, compact = false }) {
   const [open, setOpen] = useState(false);
   const T = GUIDE_COPY[locale] || GUIDE_COPY.ko;
   const guide = getToolGuide(toolId, locale);
   // 버튼과 링크(?example=1)가 같은 경로를 탄다 — 계측의 interaction_source만 다르다.
   const runExample = (source = "csv_guide") => {
     trackProductEvent("example_run_started", {
-      tool_id: String(toolId).split(":")[0],
+      tool_id: String(analyticsToolId).split(":")[0],
       source,
       placement: "before_upload",
       locale,
@@ -181,7 +181,7 @@ export default function CsvGuide({ toolId, onDownloadTemplate, onTryExample = nu
             <button type="button" className="ab-pill btn csv-guide-modal-action" onClick={onDownloadTemplate}>{T.templateBtn}</button>
           ) : hasToolTemplate(toolId) && (
             <>
-              <button type="button" className="ab-pill btn csv-guide-modal-action" onClick={() => downloadTemplateCsv(toolId, "tool")}>{T.toolTemplateBtn}</button>
+              <button type="button" className="ab-pill btn csv-guide-modal-action" onClick={() => downloadTemplateCsv(toolId, "practice")}>{T.toolTemplateBtn}</button>
               {TEMPLATE_FAMILY.includes(toolId) && (
                 <button type="button" className="ab-pill btn csv-guide-modal-action" title={T.unifiedTemplateTitle} onClick={() => downloadTemplateCsv(toolId, "unified")}>{T.unifiedTemplateBtn}</button>
               )}

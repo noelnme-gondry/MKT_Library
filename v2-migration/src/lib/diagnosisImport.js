@@ -64,16 +64,16 @@ export function parseDiagnosisCsv(text, locale = "ko") {
   return { headers, records, mapping: inferDiagnosisMapping(headers) };
 }
 
-export async function readDiagnosisFile(file, locale) {
+export async function readDiagnosisFile(file, locale, parse = parseDiagnosisCsv) {
   const input = await prepareCsvParseInput(file);
-  if (typeof input === "string") return parseDiagnosisCsv(input, locale);
+  if (typeof input === "string") return parse(input, locale);
   const text = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(reader.error);
     reader.readAsText(input);
   });
-  return parseDiagnosisCsv(text, locale);
+  return parse(text, locale);
 }
 
 export function suggestedGrain({ headers, mapping, records }) {

@@ -1,4 +1,5 @@
 "use client";
+import PlotRows from "@/components/ds/PlotRows";
 // ── 콘텐츠 요소 분석기 (9-1) ─────────────────────────────────────────────────
 // 다변량 회귀(REG_STATS.ols, regMath — 엔진 불변 재사용)로 "어떤 제작 요소가
 // 성과(CTR·조회수)와 유의하게 연관되는가"를 가려낸다. 5-18 회귀 탭이 3탭 안에
@@ -10,6 +11,7 @@
 // two-sided p에 BH 다중검정 보정을 적용한다.
 import { useSavedToolInput } from "@/lib/analysis-settings/useSavedToolInput";
 import { isDemoData } from "@/lib/dataOrigin";
+import { contentExampleContrast, contentExampleLabels, elementP } from "@/lib/contentElementReadout";
 import React, { useCallback, useState, useMemo, useRef, useEffect } from "react";
 import Papa from "papaparse";
 import Chart from "@/utils/chartGlobals";
@@ -61,7 +63,7 @@ const EA_COPY = {
     outcomeLabel: C.outcomeLabel,
     outcomeHint: "설명하고 싶은 성과 숫자 1개를 고르세요.",
     featureLabel: C.featureLabel,
-    featureHint: "성과에 영향을 줬을 만한 요소들을 고르세요(있음/없음은 0/1, 길이·개수는 숫자).",
+    featureHint: "성과와의 연관성을 살펴볼 요소를 고르세요(있음/없음은 0/1, 길이·개수는 숫자).",
     featureDataHint: "콘텐츠 1건당 1행, 요소 1개당 1개 숫자 열로 준비하세요. 태그 중복은 업로드 전에 한 열로 합치고, ‘없음’은 빈칸 대신 0으로 적으세요(빈칸은 결측으로 제외됩니다).",
     needBoth: "⚠ 성과 1개 + 요소 1개 이상을 지정하세요",
     analyzedBadge: "✓ 분석 완료",
@@ -135,7 +137,7 @@ const EA_COPY = {
     outcomeLabel: "Outcome metric (CTR, views, etc.)",
     outcomeHint: "Pick the one performance number you want to explain.",
     featureLabel: "Content elements (production attributes)",
-    featureHint: "Pick the elements that might have driven the outcome (yes/no as 0/1; lengths and counts as numbers).",
+    featureHint: "Select the elements to compare with the outcome (yes/no as 0/1, lengths and counts as numbers).",
     featureDataHint: "Use one row per content piece and one numeric column per element. Combine duplicate tags before upload, and write 0—not a blank—for an absent tag (blanks are excluded as missing).",
     needBoth: "⚠ Choose 1 outcome + at least 1 element",
     analyzedBadge: "✓ Analysis done",
@@ -152,7 +154,7 @@ const EA_COPY = {
     errConstantOutcome: "The selected outcome is identical for every valid content piece, so its relationship with elements can't be estimated. Choose an outcome that varies.",
     errSparseFeatures: (features) => `Sparse element(s) (${features.join(", ")}) have fewer than 5 content pieces with or without the element, so they are excluded from the conclusion to avoid over-reading them. Collect at least 5 of each state or remove the element.`,
     excludedRows: (valid, total) => `${valid.toLocaleString()} valid / ${total.toLocaleString()} input rows`,
-    heroQ: "Which production elements drive performance?",
+    heroQ: "Which production elements are associated with performance?",
     heroSub: "Puts your content pieces' production attributes and outcomes (CTR, views) side by side, and uses multivariate regression to isolate the elements significantly associated with performance.",
     topSigLabel: "Strongest element",
     noSigHtml: "No element reaches <strong>statistical significance</strong> in this data. Add more samples or try different elements (not significant ≠ no effect — it means <em>insufficient evidence</em>).",
@@ -249,7 +251,7 @@ function downloadCoefCsv(rows) {
   for (const r of rows) {
     lines.push([
       r.name, r.coef.toFixed(5), r.se.toFixed(5), r.t.toFixed(3),
-      r.rawP.toFixed(5), r.p.toFixed(5), r.ciLo.toFixed(5), r.ciHi.toFixed(5), r.sig ? "1" : "0",
+      r.rawP, r.p, r.ciLo.toFixed(5), r.ciHi.toFixed(5), r.sig ? "1" : "0",
     ]);
   }
   const content = csvBody(lines[0], lines.slice(1));
@@ -330,13 +332,13 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
           trackProductEvent("data_import_failed", { tool_id: "9-1", source: "csv", state: "parse_error", locale });
           return;
         }
-        setCsvData({ raw: rows, headers, mapping: {}, fileName: file.name, workspaceSource: { blob: file.slice(), kind: "csv", originalFileName: file.name }, ...prepareSemanticParallelData({ raw: rows, headers }) }, projectId);
+        setCsvData({ raw: rows, headers, mapping: {}, fileName: file.name, importSource: "csv", workspaceSource: { blob: file.slice(), kind: "csv", originalFileName: file.name }, ...prepareSemanticParallelData({ raw: rows, headers }) }, projectId);
         trackProductEvent("data_import_success", { tool_id: "9-1", source: "csv", row_count: rows.length, column_count: headers.length, locale });
       },
       error: () => trackProductEvent("data_import_failed", { tool_id: "9-1", source: "csv", state: "parse_error", locale }),
     });
   };
-  const handleLoadDemo = () => { setDemoPending(true); setCsvData(buildDemoCsv(C.demoGroup, locale)); };
+  const handleLoadDemo = () => { setDemoPending(true); setCsvData({ ...buildDemoCsv(C.demoGroup, locale), importSource: "demo" }); };
   const resetCsv = () => clearCsvGroup();
 
   // 자동 로드하지 않는다. 도구에 들어가자마자 샘플 분석 화면이 뜨면 "내 데이터를
@@ -376,7 +378,7 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
   const analyzed = analyzedSig != null && analyzedSig === analyzeSig(outcome, features, fileName);
   const runElementAnalysis = () => {
     const nextSig = analyzeSig(outcome, features, fileName);
-    trackProductEventOnce("analysis_started", analysisResultEventKey("9-1", "content_elements", computeAnalyzeSig(csvData), nextSig, locale), {
+    trackProductEventOnce("analysis_started", analysisResultEventKey("9-1", "content_elements", computeAnalyzeSig(csvData), nextSig, locale, csvData), {
       tool_id: "9-1",
       source: isDemo ? "demo" : "csv",
       row_count: csvData?.raw?.length || 0,
@@ -617,7 +619,7 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
 
   useEffect(() => {
     if (!analyzed || !fit?.error) return;
-    trackProductEventOnce("analysis_completed", analysisResultEventKey("9-1", "content_elements", computeAnalyzeSig(csvData), analyzedSig, locale), {
+    trackProductEventOnce("analysis_completed", analysisResultEventKey("9-1", "content_elements", computeAnalyzeSig(csvData), analyzedSig, locale, csvData), {
       tool_id: "9-1",
       source: isDemo ? "demo" : csvData?.importSource || "csv",
       row_count: csvData?.raw?.length || 0,
@@ -679,7 +681,7 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
               label: (ctx) => {
                 const r = rows[ctx.dataIndex];
                 if (!r) return "";
-                return `${r.name}: ${TT.tipCoef} ${r.coef.toFixed(3)} · 95%CI [${r.ciLo.toFixed(3)}, ${r.ciHi.toFixed(3)}] · BH p=${r.p.toFixed(3)}${r.sig ? TT.tipSig : TT.tipNs}`;
+                return `${r.name}: ${TT.tipCoef} ${r.coef.toFixed(3)} · 95%CI [${r.ciLo.toFixed(3)}, ${r.ciHi.toFixed(3)}] · ${elementP(r.p, true)}${r.sig ? TT.tipSig : TT.tipNs}`;
               },
             },
           },
@@ -721,18 +723,20 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
 
   const canAnalyze = !!outcome && features.length > 0;
   const topSig = fit && !fit.error ? fit.rows.find((r) => r.sig) : null;
+  const contrast = contentExampleContrast(fit, csvData?.importSource === "demo", locale);
+  const featureLabel = contrast?.label ?? topSig?.name;
   // 관측 연관이 유의한 topSig 하나로 좁혀졌을 때만 도구가 명시한 한 변수 실험 초안을 제공한다.
   // 파일명·원본 행·매핑·signature는 넘기지 않고, 실험 baseline은 계산하지 않았으므로 비운다.
   const decisionPrefill = topSig
     ? {
         conclusion: tr(
-          `${topSig.name}과 ${fit.outcome} 사이에 ${topSig.coef >= 0 ? "양의" : "음의"} 관측 연관이 확인됐습니다 (BH p=${topSig.p.toFixed(3)}). 인과효과로 확정하지 않습니다.`,
-          `${topSig.name} has a ${topSig.coef >= 0 ? "positive" : "negative"} observed association with ${fit.outcome} (BH p=${topSig.p.toFixed(3)}). This does not establish a causal effect.`,
+          `${featureLabel}과 ${fit.outcome} 사이에 ${topSig.coef >= 0 ? "양의" : "음의"} 관측 연관이 확인됐습니다 (${elementP(topSig.p, true)}). 인과효과로 확정하지 않습니다.`,
+          `${featureLabel} has a ${topSig.coef >= 0 ? "positive" : "negative"} observed association with ${fit.outcome} (${elementP(topSig.p, true)}). This does not establish a causal effect.`,
         ),
         action: topSig.binary
           ? tr(
-              `${topSig.name} 있음/없음만 다른 A/B 테스트 초안을 만들고 나머지 요소와 배포 조건을 고정한다`,
-              `Draft an A/B test that differs only in whether ${topSig.name} is present, holding every other element and distribution condition fixed`,
+              `${featureLabel} 있음/없음만 다른 A/B 테스트 초안을 만들고 나머지 요소와 배포 조건을 고정한다`,
+              `Draft an A/B test that differs only in whether ${featureLabel} is present, holding every other element and distribution condition fixed`,
             )
           : tr(
               `${topSig.name} 수준만 다른 두 버전의 A/B 테스트 초안을 만들고 나머지 요소와 배포 조건을 고정한다`,
@@ -886,19 +890,27 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
               toolId="9-1"
               locale={locale}
               analysisKey={analyzedSig}
+              coreFigure={<PlotRows signed locale={locale} title={tr("보정한 연관 계수 · 0 기준","Adjusted coefficients · zero baseline")}
+                format={n=>n.toLocaleString("en-US",{maximumSignificantDigits:4})}
+                rows={fit.rows.map((r,i)=>({id:i,value:r.coef,
+                  label:contrast&&Object.hasOwn(contentExampleLabels,r.name)?contentExampleLabels[r.name][locale==="en"?1:0]:r.name,
+                  detail:<>{r.name} · 95% CI {r.ciLo?.toFixed(3)??"—"} – {r.ciHi?.toFixed(3)??"—"} · {elementP(r.p,true)} · {tr("다른 요소를 고려한 연관","Adjusted association")}</>
+                }))}/>}
               analysisType="content_elements"
               resultState="ready"
               tone={topSig ? "good" : "neutral"}
               title={T.heroQ}
               decisionReview={Boolean(decisionPrefill)}
               decisionPrefill={decisionPrefill}
-              headline={topSig
+              headline={contrast?.headline ?? (topSig
                 ? tr(
                     `${topSig.name}: ${fit.outcome}가 ${topSig.coef >= 0 ? "높은" : "낮은"} 쪽과 가장 강하게 연관된 신호입니다.`,
                     `${topSig.name} has the strongest association with a ${topSig.coef >= 0 ? "higher" : "lower"} ${fit.outcome}.`,
                   )
-                : tr("유의한 요소를 확정할 증거가 아직 부족합니다.", "There is not enough evidence to confirm a significant element yet.")}
+                : tr("유의한 요소를 확정할 증거가 아직 부족합니다.", "There is not enough evidence to confirm a significant element yet."))}
               points={[
+                ...(contrast ? [{ text: tr("요소들이 한 콘텐츠에 함께 쓰이면 단순 차이와 회귀 추정치가 달라집니다. 이 차이만으로 인과효과를 알 수는 없습니다.",
+                  "Features can occur together, so the adjusted estimate can differ from the simple average gap. This association does not establish causation.") }] : []),
                 {
                   text: topSig
                     ? tr("다음 실험: 이 요소 하나만 바꾸기", "Next experiment: change this element only")
@@ -907,8 +919,8 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
                 },
               ]}
               stats={[
-                { label: tr("가장 강한 요소", "Strongest element"), value: topSig?.name || "—" },
-                { label: tr("연관 계수", "Association coefficient"), value: topSig ? `${topSig.coef >= 0 ? "+" : ""}${topSig.coef.toFixed(topSig.binary ? 2 : 3)}` : "—", detail: topSig ? `BH p=${topSig.p.toFixed(3)}` : tr("증거 부족", "Insufficient evidence") },
+                { label: tr("가장 강한 연관", "Strongest association"), value: featureLabel || "—", detail: contrast ? topSig.name : undefined },
+                { label: contrast ? tr("CTR 차이 추정치", "Estimated CTR gap") : tr("연관 계수", "Association coefficient"), value: contrast?.adjusted ?? (topSig ? `${topSig.coef >= 0 ? "+" : ""}${topSig.coef.toFixed(topSig.binary ? 2 : 3)}` : "—"), detail: topSig ? elementP(topSig.p, true) : tr("증거 부족", "Insufficient evidence") },
                 { label: tr("유효 행", "Valid rows"), value: fit.n.toLocaleString(), detail: T.excludedRows(fit.n, fit.inputRows) },
                 { label: tr("분석 요소", "Features"), value: `${fit.k}${tr("개", "")}`, detail: fit.dropped.length ? tr(`${fit.dropped.length}개 제외`, `${fit.dropped.length} dropped`) : tr("제외 없음", "None dropped") },
               ]}
@@ -1042,7 +1054,7 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
                               <tr key={row.name}>
                                 <td style={{ textAlign: "left" }}>{row.name}</td>
                                 <td className="tnum" style={{ textAlign: "right" }}>{fmtOddsRatio(effect(row))}</td>
-                                <td className="tnum" style={{ textAlign: "right" }}>{row.p.toFixed(3)}</td>
+                                <td className="tnum" style={{ textAlign: "right" }}>{elementP(row.p)}</td>
                                 <td className="tnum" style={{ textAlign: "right" }}>[{fmtOddsRatio(effectLow(row))}, {fmtOddsRatio(effectHigh(row))}]</td>
                                 <td style={{ textAlign: "center" }}>{row.isSignificant ? (effect(row) >= 1 ? T.sigUp : T.sigDown) : T.ns}</td>
                               </tr>
@@ -1137,7 +1149,7 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
                           <tr key={row.name}>
                             <td style={{ textAlign: "left" }}>{row.name}</td>
                             <td className="tnum" style={{ textAlign: "right" }}>{row.estimate.toFixed(4)}</td>
-                            <td className="tnum" style={{ textAlign: "right" }}>{row.p.toFixed(3)}</td>
+                            <td className="tnum" style={{ textAlign: "right" }}>{elementP(row.p)}</td>
                             <td className="tnum" style={{ textAlign: "right" }}>[{row.ciLow.toFixed(3)}, {row.ciHigh.toFixed(3)}]</td>
                           </tr>
                         ))}</tbody>
@@ -1204,8 +1216,8 @@ export default function ContentElementAnalyzer({ locale = "ko" }) {
                         <td className="tnum" style={{ textAlign: "right", color: r.sig ? (r.coef >= 0 ? "var(--success)" : "var(--danger)") : undefined }}>{r.coef.toFixed(3)}</td>
                         <td className="tnum" style={{ textAlign: "right" }}>{r.se.toFixed(3)}</td>
                         <td className="tnum" style={{ textAlign: "right" }}>{r.t.toFixed(2)}</td>
-                        <td className="tnum" style={{ textAlign: "right" }}>{r.rawP.toFixed(3)}</td>
-                        <td className="tnum" style={{ textAlign: "right" }}>{r.p.toFixed(3)}</td>
+                        <td className="tnum" style={{ textAlign: "right" }}>{elementP(r.rawP)}</td>
+                        <td className="tnum" style={{ textAlign: "right" }}>{elementP(r.p)}</td>
                         <td className="tnum" style={{ textAlign: "right" }}>[{r.ciLo.toFixed(2)}, {r.ciHi.toFixed(2)}]</td>
                         <td style={{ textAlign: "center" }}>{r.sig ? (r.coef >= 0 ? T.sigUp : T.sigDown) : T.ns}</td>
                       </tr>

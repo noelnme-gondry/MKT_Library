@@ -107,7 +107,7 @@ export const CONNECTED_TOOLS = {
   },
   "9-1": {
     title: { ko: "콘텐츠 요소 분석", en: "Content element analysis" },
-    question: { ko: "어떤 콘텐츠 요소가 성과를 만드는 걸까?", en: "Which content elements drive performance?" },
+    question: { ko: "어떤 콘텐츠 요소가 성과와 연관되나요?", en: "Which content elements are associated with performance?" },
     keywords: { ko: "콘텐츠 요소 성과 훅 제목 길이 이모지 회귀", en: "content element performance hook title length emoji regression" },
   },
 };

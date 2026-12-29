@@ -72,7 +72,7 @@ export default function AnalysisSelector({ locale = "ko" }) {
       // 같은 그룹 + 발행된 도구 + 이 화면이 실제로 마운트할 수 있는 컴포넌트가 있는 것.
       .filter((id) => TOOL_GROUP[id] === activeDataGroup && analysisToolIds().includes(id) && TOOL_COMPONENTS[id])
       .map((id) => {
-        const eligibility = evaluateEligibility({ mapping: csvData.mapping, canonicalData: csvData.canonicalData, toolId: id, locale });
+        const eligibility = evaluateEligibility({ mapping: csvData.mapping, canonicalData: csvData.canonicalData, toolId: id, locale, source: csvData });
         const entry = toolIndexEntry(id, locale);
         return {
           id,

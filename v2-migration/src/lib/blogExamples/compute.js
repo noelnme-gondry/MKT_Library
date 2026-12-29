@@ -7,6 +7,7 @@
 // 숫자를 손으로 적지 않는다: 도구의 데모 데이터(또는 글이 지정한 예제 파일)를
 // 같은 어댑터·엔진에 넣어 나온 값만 쓴다. 판정할 수 없으면 판정할 수 없다고 쓴다.
 import { TOOL_BLOG_GUIDES } from "../toolBlogGuides";
+import { contentExampleLabels, contentExampleGap } from "../contentElementReadout";
 import { buildOperationsHomePreview } from "../operations/operationsHomePreview";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -253,8 +254,9 @@ const BUILDERS = {
     const res = runAdapter("9-6", csv);
     if (res.status !== "success") return null;
     const rows = res.visualizations[0].data;
-    const fatigued = rows.filter((r) => /피로 감지|현재 알림/.test(r.status)).reduce((s, r) => s + r.count, 0);
-    const judged = rows.filter((r) => !/기간 부족/.test(r.status)).reduce((s, r) => s + r.count, 0);
+    // Read counts from the adapter. Status labels change when alert coverage is partial.
+    const fatigued = stat(res, "fatigued-count");
+    const judged = stat(res, "analyzable-count");
     const EN = { "현재 알림": "Alert now", "피로 감지·알림 없음": "Fatigue signal", "판정 가능·비피로": "No fatigue", "기간 부족": "Too few days" };
     return card({
       ko: { headline: `판정할 수 있는 소재 ${num(judged)}개 중 ${num(fatigued)}개에서 클릭률이 떨어지는 피로 신호가 보입니다.`, caption: "예시 데이터로 계산했습니다. 운영 기간이 짧은 소재는 판정에서 뺐습니다." },
@@ -408,13 +410,9 @@ const BUILDERS = {
   },
   "9-1": () => {
     const demo = buildDemoCsv(TOOL_GROUP["9-1"], "ko");
-    const LABEL = { title_has_number: ["제목에 숫자", "Number in title"], has_emoji: ["이모지", "Emoji"], thumbnail_bright: ["밝은 썸네일", "Bright thumbnail"], listicle: ["목록형 글", "Listicle"] };
-    const diffs = Object.keys(LABEL).map((col) => {
-      const on = demo.raw.filter((r) => Number(r[col]) === 1).map((r) => Number(r.ctr));
-      const off = demo.raw.filter((r) => Number(r[col]) === 0).map((r) => Number(r.ctr));
-      const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-      return { col, d: mean(on) - mean(off) };
-    }).sort((a, b) => b.d - a.d);
+    const LABEL = contentExampleLabels;
+    const diffs = Object.keys(LABEL).map(col => ({ col, d: contentExampleGap(demo.raw, col) }))
+      .sort((a, b) => b.d - a.d);
     const top = diffs[0];
     return card({
       ko: { headline: `‘${LABEL[top.col][0]}’ 요소가 있는 콘텐츠의 평균 클릭률이 ${num(top.d, 2)}%p 높습니다. 요소가 겹치는 영향을 빼면 달라질 수 있습니다.`, caption: `예시 데이터로 계산했습니다. 콘텐츠 ${demo.raw.length}개의 단순 평균 차이이며, 도구는 회귀로 요소를 서로 떼어 봅니다.` },

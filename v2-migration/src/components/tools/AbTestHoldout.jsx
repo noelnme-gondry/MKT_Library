@@ -1,6 +1,8 @@
 "use client";
+import PlotRows from "@/components/ds/PlotRows";
 import RecipeBlock from "@/components/ds/RecipeBlock";
 import { useSavedToolInput } from "@/lib/analysis-settings/useSavedToolInput";
+import { rememberExperiment, returningAnalysis } from "@/lib/incrementalityReturn";
 import { isDemoData } from "@/lib/dataOrigin";
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import PillGroup from "@/components/ds/PillGroup";
@@ -8,6 +10,8 @@ import Link from "next/link";
 import Chart from "@/utils/chartGlobals";
 import { useAppStore, TOOL_GROUP } from "@/store/useDataStore";
 import { STATS } from "@/utils/abTestMath";
+import { readExperimentCounts, posteriorDirection, participantBudget, binaryReadout,
+  reviewExperimentRows, describeExperimentIssues, armFlagHint, formatExperimentP } from "@/lib/experimentReadout";
 import CsvUploader from "@/components/CsvUploader";
 import { getMappedRows } from "@/utils/dashboardAggregator";
 import DataTable from "@/components/ds/DataTable";
@@ -20,7 +24,7 @@ import { localizedTool } from "@/lib/toolConnections";
 import { downloadCsv } from "@/utils/download";
 import { CHART_THEME } from "@/utils/chartUtils";
 import { obfSequentialPlan } from "@/utils/sequentialTest";
-import { sampleRatioMismatch, practicalEquivalence } from "@/utils/experimentQuality";
+import { experimentDesignReadout, designSummary } from "@/lib/experimentDesignReadout";
 import ExperimentDesignCheck from "@/components/ds/ExperimentDesignCheck";
 import { buildToolDemo } from "@/lib/toolDemo";
 import { trackProductEvent } from "@/lib/analytics";
@@ -62,8 +66,27 @@ const num = (v) => {
   const n = Number(String(v).replace(/[,\s]/g, ""));
   return Number.isFinite(n) ? n : NaN;
 };
-const isTruthy = (v) =>
-  v === true || v === 1 || /^(1|true|yes|y)$/i.test(String(v ?? "").trim());
+function fmtMean(value, currency) {
+  const amount = Math.abs(value);
+  const digits = currency === "USD" ? 2 : 0;
+  const formatted = amount > 0 && amount < 0.0001
+    ? value.toExponential(3)
+    : value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: 8 });
+  return (CURRENCY_SYMBOLS[currency] || "₩") + formatted;
+}
+
+function gapLabel(difference, tr) {
+  return (difference > 0 ? "+" : "") + (difference * 100).toFixed(2) + tr("%p", " pp");
+}
+
+function testLabel(s, tr) {
+  return s.testMethod === "fisher" ? tr("Fisher 정확검정", "Fisher’s exact test") : "z-test";
+}
+
+function intervalNote(tr) {
+  return tr("95% CI는 정규근사 참고 구간이라 0을 제외해도 판정은 Fisher 정확검정의 p값을 따릅니다.",
+    "The 95% CI is a normal approximation. Even if it excludes zero, use Fisher’s exact p-value for the verdict.");
+}
 
 /* p-value 배지 (index.html tier-1/2/3 → 색상 span으로) */
 function PvBadge({ p, locale = "ko" }) {
@@ -82,10 +105,35 @@ function verdictColor(p, liftPositive) {
   return liftPositive ? "var(--success)" : "var(--danger)";
 }
 
+function ManualField({ id, label, value, onChange, min, max, error, count = true }) {
+  return <div className="ab-field">
+    <label htmlFor={id}>{label}</label>
+    <input id={id} type="number" required step={count ? 1 : "any"} min={min} max={count ? max ?? Number.MAX_SAFE_INTEGER : undefined}
+      value={value} onChange={e => onChange(e.target.value)}
+      aria-invalid={error ? true : undefined} aria-describedby={error ? id + "-error" : undefined} />
+    {error && <small id={id + "-error"} style={{color:"var(--danger)"}}>{error}</small>}
+  </div>;
+}
+
+function directionText(probability, tr) {
+  const direction = posteriorDirection(probability);
+  if (!direction) return tr("판정 보류", "Inconclusive");
+  const {arm, strength} = direction;
+  if (!arm) return tr("우세 방향 없음 · 동등성이 입증된 것은 아닙니다.",
+    "No directional preference. Equivalence is not established.");
+  if (strength === "weak") return tr("약한 " + arm + " 우세", "Weak " + arm + " lean");
+  return strength === "strong"
+    ? tr(arm + " 우세 (강한 증거)", arm + " favored (strong evidence)")
+    : tr(arm + " 우세 (보통 증거)", arm + " favored (moderate evidence)");
+}
+
 export default function AbTestHoldout({ locale = "ko" } = {}) {
   const tr = useCallback((ko, en) => (locale === "en" ? en : ko), [locale]);
   // 결과 파일(예시 포함)을 들고 들어오면 계산기가 아니라 판독부터 보여 준다.
-  const [activeTab, setActiveTab] = useSavedToolInput("5-4", "activeTab", () => (useAppStore.getState().csvGroups?.[TOOL_GROUP["5-4"]]?.raw?.length ? "readout" : "design"));
+  const { csvData, activeProjectId, csvGroups } = useAppStore();
+  const sourceRows = csvGroups[TOOL_GROUP["5-4"]]?.raw;
+  const [visit] = useState(() => returningAnalysis(sourceRows, activeProjectId, locale, "5-4"));
+  const [activeTab, setActiveTab] = useSavedToolInput("5-4", "activeTab", () => sourceRows?.length ? "readout" : "design", { preferInitial: !!visit });
   const [mode, setMode] = useSavedToolInput("5-4", "mode", "plan");
   const [testType, setTestType] = useSavedToolInput("5-4", "testType", "binary");
   const onPrimaryTabKeyDown = useCallback((event, tabId) => {
@@ -105,7 +153,6 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   // 전역 통화(design-system §1.2) — 이 도구엔 다른 토글 UI가 없어 여기 단독 배치.
   const currency = useAppStore((s) => s.displayCurrency);
   const setDisplayCurrency = useAppStore((s) => s.setDisplayCurrency);
-  const { csvData } = useAppStore();
 
   const sym = CURRENCY_SYMBOLS[currency] || "₩";
 
@@ -116,8 +163,10 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   const [planSigma, setPlanSigma] = useSavedToolInput("5-4", "planSigma", "1200");
   const [planAlpha, setPlanAlpha] = useSavedToolInput("5-4", "planAlpha", "0.05");
   const [planPower, setPlanPower] = useSavedToolInput("5-4", "planPower", "0.80");
-  const [planCprA, setPlanCprA] = useSavedToolInput("5-4", "planCprA", "2500");
-  const [planCprB, setPlanCprB] = useSavedToolInput("5-4", "planCprB", "");
+  // Old planCprA/B settings meant cost per conversion. Never infer a participant price from them.
+  const [unitA, setUnitA] = useSavedToolInput("5-4", "participantCostA", "", { migrate: () => "" });
+  const [unitB, setUnitB] = useSavedToolInput("5-4", "participantCostB", "", { migrate: () => "" });
+  const [badCost, setBadCost] = useState({});
   const [sequentialLooks, setSequentialLooks] = useSavedToolInput("5-4", "sequentialLooks", "4");
 
   // ---- Analyze mode inputs ----
@@ -125,9 +174,13 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   const [anXa, setAnXa] = useState("500");
   const [anNb, setAnNb] = useState("10000");
   const [anXb, setAnXb] = useState("560");
-  const [plannedShare, setPlannedShare] = useSavedToolInput("5-4", "plannedShare", "");
-  const [equivalenceMargin, setEquivalenceMargin] = useSavedToolInput("5-4", "equivalenceMargin", "");
-  const [confirmedDesign, setConfirmedDesign] = useState(null);
+  const [manualShare, setManualShare] = useSavedToolInput("5-4", "plannedShare", "");
+  const [manualMargin, setManualMargin] = useSavedToolInput("5-4", "equivalenceMargin", "");
+  const [manualConfirmed, setManualConfirmed] = useState(false);
+  // A declaration belongs to this upload. Never reuse manual or saved recipe answers for a new file.
+  const emptyDesign = { source: sourceRows, project: activeProjectId, plannedShare: "", equivalenceMargin: "", confirmed: false };
+  const [fileDesign, setFileDesign] = useState(() => ({ ...emptyDesign, ...visit?.inputs }));
+  if (fileDesign.source !== sourceRows || fileDesign.project !== activeProjectId) setFileDesign(emptyDesign);
   const [ancNa, setAncNa] = useState("2000");
   const [ancMa, setAncMa] = useState("3500");
   const [ancSa, setAncSa] = useState("1200");
@@ -172,14 +225,14 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
     return { ...r, kind: "continuous", totalN: r.n * 2, mean, mde, cv: sigma / mean };
   }, [testType, planBaseline, planMde, planMean, planSigma, planAlpha, planPower]);
 
-  const budgetResult = useMemo(() => {
-    if (!planResult || planResult.invalid || !isFinite(planResult.n)) return null;
-    const cprA = num(planCprA);
-    if (!(cprA >= 0)) return null;
-    const cprBraw = String(planCprB).trim();
-    const cprB = cprBraw === "" ? null : num(cprBraw);
-    return STATS.budgetForTest({ nPerArm: planResult.n, cprA, cprB });
-  }, [planResult, planCprA, planCprB]);
+  const {result: budgetResult, errors: costErrors, issue: budgetIssue} =
+    participantBudget(planResult, {A: unitA, B: unitB}, badCost, STATS.budgetForTest);
+  const budgetReason = {
+    missing: tr("A의 참여자 1명당 비용을 입력하세요.", "Enter the cost per participant for A."),
+    design: tr("먼저 위의 설계 조건을 수정해 그룹당 표본 수를 확인하세요.", "Fix the design above to obtain a valid sample size per arm."),
+    cost: tr("각 그룹의 단가는 0 이상의 숫자여야 해요.", "Use a finite cost of zero or more for each arm."),
+    range: tr("총액이 안전한 계산 범위를 넘었어요. 단가와 표본 수를 확인하세요.", "Total exceeds the safe range. Check costs and sample size."),
+  };
   const sequentialPlan = useMemo(() => testType === "binary" && planResult?.totalN
     ? obfSequentialPlan({ alpha: num(planAlpha), looks: num(sequentialLooks), plannedTotal: planResult.totalN })
     : null, [planAlpha, planResult, sequentialLooks, testType]);
@@ -187,35 +240,38 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   // ============================================================
   //  Analyze mode compute (§2)
   // ============================================================
+  const fieldIssue = (key, result) => ({
+    empty: tr("값을 입력하세요.", "Enter a value."),
+    integer: tr("0 이상의 정수를 입력하세요. 소수는 사용할 수 없어요.", "Enter a nonnegative whole number without fractions."),
+    range: tr("정확히 계산할 수 있는 정수 범위를 넘었어요.", "Count or total exceeds the safe integer range."),
+    exceeds: tr("전환 수는 같은 그룹의 노출 수 이하여야 해요.", "Conversions cannot exceed this arm’s exposures."),
+    sample: tr("표본 수는 2 이상이어야 해요.", "Use at least 2 observations."),
+    positive: tr("노출 수는 1 이상이어야 해요.", "Use at least 1 exposure."),
+    finite: tr("숫자를 입력하세요.", "Enter a finite number."),
+    deviation: tr("표준편차는 0 이상의 숫자여야 해요.", "Use a nonnegative standard deviation."),
+  })[result?.errors?.[key]];
   const analyzeBinary = useMemo(() => {
     if (mode !== "analyze" || testType !== "binary") return null;
-    const nA = parseInt(anNa, 10);
-    const xA = parseInt(anXa, 10);
-    const nB = parseInt(anNb, 10);
-    const xB = parseInt(anXb, 10);
-    if (!nA || !nB || !(xA >= 0) || !(xB >= 0) || xA > nA || xB > nB)
-      return { invalid: true };
-    const freq = STATS.twoPropZTest(nA, xA, nB, xB);
-    // 결정론적 Beta posterior grid 적분 — 같은 입력은 항상 같은 결과.
+    const input = readExperimentCounts({nA: anNa, xA: anXa, nB: anNb, xB: anXb});
+    if (input.invalid) return input;
+    const {nA, xA, nB, xB} = input.counts;
+    const freq = binaryReadout(input.counts, STATS);
     const bayes = STATS.bayesianAB({ nA, xA, nB, xB, sims: 10000 });
-    // z는 정규근사라 전환이 적으면 p를 과소평가한다(= 없는 유의를 만든다).
-    // 근사를 못 믿는 구간에서는 정확검정을 계산해 **판정 기준을 그쪽으로 옮긴다** —
-    // 더 정확한 검정이 "유의 아님"이라 말하는데 화면이 "유의"라고 하면 안 된다.
-    const preferExact = STATS.shouldPreferExactTest(nA, xA, nB, xB);
-    const exact = preferExact ? STATS.fisherExact2x2(nA, xA, nB, xB) : null;
-    return { freq, bayes, exact, preferExact };
+    return { freq, bayes, counts: input.counts };
   }, [mode, testType, anNa, anXa, anNb, anXb]);
 
   const analyzeContinuous = useMemo(() => {
     if (mode !== "analyze" || testType !== "continuous") return null;
-    const nA = parseInt(ancNa, 10);
+    const {counts: {nA,nB}, errors} = readExperimentCounts({nA: ancNa, nB: ancNb}, true);
     const mA = num(ancMa);
     const sA = num(ancSa);
-    const nB = parseInt(ancNb, 10);
     const mB = num(ancMb);
     const sB = num(ancSb);
-    if (!nA || !nB || !isFinite(mA) || !isFinite(mB) || sA < 0 || sB < 0)
-      return { invalid: true };
+    if (!Number.isFinite(mA)) errors.mA = "finite";
+    if (!Number.isFinite(mB)) errors.mB = "finite";
+    if (!Number.isFinite(sA) || sA < 0) errors.sA = "deviation";
+    if (!Number.isFinite(sB) || sB < 0) errors.sB = "deviation";
+    if (Object.keys(errors).length) return { invalid: true, errors };
     const r = STATS.continuousTest(nA, mA, sA, nB, mB, sB);
     if (!r?.ok) return { invalid: true, reason: r?.reason || "invalid" };
     return { r, smallSample: nA < 30 || nB < 30 };
@@ -253,77 +309,65 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
     const rows = getMappedRows(csvData);
     if (!rows || rows.length === 0) return null;
 
-    const invalidRows = rows.filter((row) => {
-      const numerator = num(row.numerator);
-      const denominator = num(row.denominator);
-      return !Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0 || numerator < 0 || numerator > denominator;
-    });
-    if (invalidRows.length) return { invalidRows: invalidRows.length };
-
-    // Detect an arm dimension for mass readout
-    const hasArm = rows.some((r) => r?.arm_id != null && String(r.arm_id).trim() !== "");
-
-    // 2-arm aggregation (control vs test) via is_control
-    let cNum = 0, cDen = 0, tNum = 0, tDen = 0;
-    rows.forEach((row) => {
-      const isControl = isTruthy(row.is_control);
-      const n = num(row.numerator) || 0;
-      const d = num(row.denominator) || 0;
-      if (isControl) { cNum += n; cDen += d; }
-      else { tNum += n; tDen += d; }
-    });
-
-    const cRate = cDen > 0 ? (cNum / cDen) * 100 : 0;
-    const tRate = tDen > 0 ? (tNum / tDen) * 100 : 0;
-
-    let sig = null;
-    if (cDen > 0 && tDen > 0) {
-      sig = STATS.twoPropZTest(cDen, cNum, tDen, tNum);
-    }
-
-    // Mass readout: group by arm_id
-    let mass = null;
-    if (hasArm) {
-      const armMap = new Map();
-      rows.forEach((row) => {
-        const name = String(row.arm_id).trim();
-        if (!name) return;
-        if (!armMap.has(name))
-          armMap.set(name, { name, n: 0, x: 0, isControl: false });
-        const a = armMap.get(name);
-        a.x += num(row.numerator) || 0;
-        a.n += num(row.denominator) || 0;
-        if (isTruthy(row.is_control)) a.isControl = true;
-      });
-      const arms = [...armMap.values()].filter((a) => a.n > 0);
-      if (arms.length >= 2 && arms.some((a) => a.isControl)) {
-        mass = STATS.massReadout(arms);
-      }
-    }
-
-    return {
-      cNum, cDen, tNum, tDen, cRate, tRate, sig, mass,
-    };
+    const result = reviewExperimentRows(rows, csvData, isDemoData(csvData));
+    if (result.issues) return result;
+    const { nA: cDen, xA: cNum, nB: tDen, xB: tNum } = result.counts;
+    const sig = binaryReadout(result.counts, STATS);
+    const mass = result.arms.length ? STATS.massReadout(result.arms) : null;
+    return { cNum, cDen, tNum, tDen, cRate: sig.pA * 100, tRate: sig.pB * 100, sig, mass };
   }, [csvData]);
 
-  const designSource = activeTab === "readout" ? csvData.raw : "manual";
-  const isDesignConfirmed = confirmedDesign?.source === designSource && confirmedDesign?.tab === activeTab;
-  const hasTwoArms = activeTab !== "readout" || !readoutData?.mass || readoutData.mass.rows.length === 2;
+  const validateImport = data => {
+    // An unmapped first file needs the column editor before validation.
+    const missing = ["is_control", "numerator", "denominator"].filter(k => !data.mappedRows.some(r => k in r));
+    if (missing.length && !readoutData?.sig && data.mappedRows.length) return null;
+    const result = reviewExperimentRows(data.mappedRows, data);
+    if (!result.issues) return null;
+    const previous = readoutData?.sig ? tr("새 파일을 적용하지 않았어요. 기존 결과를 유지합니다. ", "New file rejected. Previous results are unchanged. ") : "";
+    return previous + describeExperimentIssues(result, locale);
+  };
+  const uploader = <CsvUploader toolId="5-4" showMatrix={false} collapseWhenAnalyzed={false} locale={locale} validateImport={validateImport} />;
+
+  const csvReadout = activeTab === "readout";
+  const plannedShare = csvReadout ? fileDesign.plannedShare : manualShare;
+  const equivalenceMargin = csvReadout ? fileDesign.equivalenceMargin : manualMargin;
+  const hasTwoArms = !csvReadout || !readoutData?.mass || readoutData.mass.rows.length === 2;
+  const isDesignConfirmed = hasTwoArms && (csvReadout ? fileDesign.confirmed : manualConfirmed);
+  const changeFileField = key => value => setFileDesign(prev => ({ ...prev, [key]: value }));
+  const restore = visit && csvReadout && readoutData?.sig &&
+    visit === returningAnalysis(csvData.raw, activeProjectId, locale, "5-4") ? visit : null;
+  const focusedVisit = useRef(false);
+  useEffect(() => {
+    if (!restore || focusedVisit.current) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector(restore.destination === "incrementality"
+        ? "#tab-ab [data-incrementality-return]"
+        : !restore.focusDesign ? "#tab-ab [data-project-return]"
+          : restore.status === "multiple" ? "#s-readout-mass .table-wrap" : "#tab-ab .report-context__edit");
+      if (!target) return;
+      focusedVisit.current = true;
+      restore.focusDesign = false;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restore]);
   const designCounts = activeTab === "readout"
     ? { nA: readoutData?.cDen, xA: readoutData?.cNum, nB: readoutData?.tDen, xB: readoutData?.tNum }
-    : { nA: num(anNa), xA: num(anXa), nB: num(anNb), xB: num(anXb) };
-  const srm = sampleRatioMismatch({ ...designCounts, plannedShareA: num(plannedShare) / 100, confirmed: isDesignConfirmed && hasTwoArms });
-  const equivalence = practicalEquivalence({ ...designCounts, marginPp: num(equivalenceMargin), confirmed: srm.status === "no_alarm" });
-  const designCheck = <ExperimentDesignCheck locale={locale} share={plannedShare} setShare={setPlannedShare}
-    confirmed={isDesignConfirmed} setConfirmed={(value) => setConfirmedDesign(value ? { source: designSource, tab: activeTab } : null)}
-    margin={equivalenceMargin} setMargin={setEquivalenceMargin} srm={srm} equivalence={equivalence} hasTwoArms={hasTwoArms} />;
+    : analyzeBinary?.invalid ? {} : analyzeBinary?.counts || {};
+  const { srm, equivalence } = experimentDesignReadout(designCounts, { plannedShare, equivalenceMargin, isDesignConfirmed, hasTwoArms });
+  const rememberReadout = (canReview, destination) => rememberExperiment(csvData.raw, activeProjectId, locale,
+    { plannedShare, equivalenceMargin, confirmed: isDesignConfirmed }, hasTwoArms ? srm.status : "multiple", canReview, destination);
+  const designCheck = <ExperimentDesignCheck locale={locale} share={plannedShare} setShare={csvReadout ? changeFileField("plannedShare") : setManualShare}
+    confirmed={isDesignConfirmed} setConfirmed={csvReadout ? changeFileField("confirmed") : setManualConfirmed}
+    margin={equivalenceMargin} setMargin={csvReadout ? changeFileField("equivalenceMargin") : setManualMargin} srm={srm} equivalence={equivalence} hasTwoArms={hasTwoArms} />;
 
   // ============================================================
   //  Readout bar chart
   // ============================================================
   useEffect(() => {
     if (abChartRef.current) { abChartRef.current.destroy(); abChartRef.current = null; }
-    if (activeTab !== "readout" || !readoutData || readoutData.invalidRows) return;
+    if (activeTab !== "readout" || !readoutData?.sig) return;
     const ctx = document.getElementById("ab-bar");
     if (!ctx) return;
     abChartRef.current = new Chart(ctx, {
@@ -346,25 +390,27 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   // ============================================================
   //  Power curve chart (§4)
   // ============================================================
+  const powerPoints = useMemo(() => {
+    const rate = Number(pcBaseline);
+    if (!Number.isFinite(rate) || rate < 0.01 || rate > 99.99 || Number(rate.toFixed(2)) !== rate) return null;
+    return STATS.powerCurve({ baseline: rate / 100, alpha: num(pcAlpha), power: num(pcPower) })
+      .filter(p => Number.isFinite(p.mdePct));
+  }, [pcBaseline, pcAlpha, pcPower]);
+  const curveSummary = powerPoints?.length ? [powerPoints[0], powerPoints.at(-1)]
+    .filter((_, i) => !i || powerPoints.length > 1)
+    .map(p => tr("그룹당 " + p.n.toLocaleString() + "명", p.n.toLocaleString() + " per arm") +
+      " → MDE " + (p.mdePct < 0.01 ? p.mdePct.toPrecision(3) : p.mdePct.toFixed(2)) + "%").join(" · ") : "";
   useEffect(() => {
     if (powerChartRef.current) { powerChartRef.current.destroy(); powerChartRef.current = null; }
-    if (activeTab !== "design") return;
-    const baseline = num(pcBaseline) / 100;
-    if (!(baseline > 0) || baseline >= 1) return;
+    if (activeTab !== "design" || !powerPoints?.length) return;
     const ctx = document.getElementById("ab-power-chart");
     if (!ctx) return;
-    const curve = STATS.powerCurve({
-      baseline,
-      alpha: num(pcAlpha),
-      power: num(pcPower),
-    });
-    const pts = curve.filter((p) => p.mdePct != null);
     powerChartRef.current = new Chart(ctx, {
       type: "line",
       data: {
         datasets: [{
           label: `MDE (%) · ${tr("baseline", "baseline")} ${pcBaseline}%`,
-          data: pts.map((p) => ({ x: p.n, y: p.mdePct })),
+          data: powerPoints.map((p) => ({ x: p.n, y: p.mdePct })),
           borderColor: CHART_THEME.primary,
           backgroundColor: CHART_THEME.primary + "1F",
           borderWidth: 2,
@@ -397,7 +443,7 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
     return () => {
       if (powerChartRef.current) { powerChartRef.current.destroy(); powerChartRef.current = null; }
     };
-  }, [activeTab, mode, pcBaseline, pcAlpha, pcPower, locale, tr]);
+  }, [activeTab, mode, pcBaseline, powerPoints, locale, tr]);
 
   // 버튼과 예시 링크(?example=1)가 같은 준비를 탄다(useExampleLink).
   const runExample = (source = "tool") => {
@@ -411,12 +457,14 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
   const incrementalityHint = (
         <div className="callout" style={{ marginBottom: "16px" }}><div className="ico">i</div><div className="body"><p style={{ margin: 0, fontSize: "var(--fs-xs)", lineHeight: 1.6 }}>
           {tr(
-            <><strong>광고가 없었어도 일어났을 전환(증분)</strong>을 보려면? → 왼쪽 메뉴 <strong>증분 분석</strong> 도구(홀드아웃·전후 비교)를 쓰세요. A/B는 &quot;둘 중 뭐가 나은가&quot;, 증분 분석은 &quot;광고를 한 것 자체가 값어치였나&quot;를 봅니다.</>,
-            <>Want to see <strong>conversions that would have happened anyway (incrementality)</strong>? → Use the <strong>Incrementality Analysis</strong> tool in the left menu (holdout, before/after). A/B answers &quot;which one is better&quot;, incrementality answers &quot;was running the ad itself worth it&quot;.</>,
+            <>광고 덕분에 <strong>추가로 발생한 전환</strong>이 궁금하다면 광고를 차단한 그룹과 비교해 보세요. 두 광고를 비교한 A/B 결과만으로는 알 수 없어요.</>,
+            <>How many <strong>additional conversions</strong> might the ad have generated? Compare against a group where ads were withheld. Comparing two ads alone cannot answer this.</>,
           )}
         </p><div style={{ display: "flex", gap: "7px", flexWrap: "wrap", marginTop: "8px" }}>
           <Link className="ab-pill" href={localizedTool("9-6", locale).href}>{tr("소재 가설 찾기", "Find a creative hypothesis")} ←</Link>
-          <Link className="ab-pill" href={localizedTool("5-23", locale).href}>{tr("광고 자체 효과 검증", "Test advertising incrementality")} →</Link>
+          <Link className="ab-pill" data-incrementality-return="" href={localizedTool("5-23", locale).href} onClick={event => {
+            if (readoutData?.sig && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) rememberReadout(false, "incrementality");
+          }}>{tr("광고 자체 효과 검증", "Test advertising incrementality")} →</Link>
         </div></div></div>
   );
 
@@ -435,8 +483,8 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
           </button>
           <button type="button" className={activeTab === "readout" ? "is-active" : ""} onClick={() => setActiveTab("readout")}>
             <span>02 · {tr("판독", "READOUT")}</span>
-            <strong>{readoutData?.sig ? `p=${readoutData.sig.pValue.toFixed(4)}` : tr("결과 바로 판독", "Read results")}</strong>
-            <small>{readoutData?.sig ? tr(`Lift ${(readoutData.sig.liftRel * 100).toFixed(1)}%`, `Lift ${(readoutData.sig.liftRel * 100).toFixed(1)}%`) : tr("Control · Test 매핑", "Map Control · Test")}</small>
+            <strong>{tr("결과 바로 판독", "Read results")}</strong>
+            <small>{tr("Control · Test 매핑", "Map Control · Test")}</small>
           </button>
         </div>
         {/* 첫 탭은 계산기라 예시 결과로 가는 길이 없었다 — 예시는 판독 결과로 바로 연다(2026-09-24). */}
@@ -515,31 +563,31 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                   {testType === "binary" ? (
                     <>
                       <div className="ab-field">
-                        <label>{tr("현재 전환율 (%) · baseline", "Current conversion rate (%) · baseline")}</label>
-                        <input type="number" step="0.01" min="0.01" max="99.99" value={planBaseline} onChange={(e) => setPlanBaseline(e.target.value)} />
+                        <label htmlFor="ab-planBaseline">{tr("현재 전환율 (%) · baseline", "Current conversion rate (%) · baseline")}</label>
+                        <input id="ab-planBaseline" type="number" step="0.01" min="0.01" max="99.99" value={planBaseline} onChange={(e) => setPlanBaseline(e.target.value)} />
                         <span className="ab-field-hint">{tr("예: 5% = 5", "e.g. 5% = 5")}</span>
                       </div>
                       <div className="ab-field">
-                        <label>{tr("탐지할 최소 lift (%) · MDE (relative)", "Minimum lift to detect (%) · MDE (relative)")}</label>
-                        <input type="number" step="0.1" min="0.1" max="500" value={planMde} onChange={(e) => setPlanMde(e.target.value)} />
+                        <label htmlFor="ab-planMde">{tr("탐지할 최소 lift (%) · MDE (relative)", "Minimum lift to detect (%) · MDE (relative)")}</label>
+                        <input id="ab-planMde" type="number" step="0.1" min="0.1" max="500" value={planMde} onChange={(e) => setPlanMde(e.target.value)} />
                         <span className="ab-field-hint">{tr("예: baseline 대비 10% 상승 = 10", "e.g. a 10% rise over baseline = 10")}</span>
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="ab-field">
-                        <label>{tr("현재 평균값 (μ) · baseline mean", "Current mean (μ) · baseline mean")}</label>
-                        <input type="number" step="0.01" min="0" value={planMean} onChange={(e) => setPlanMean(e.target.value)} />
+                        <label htmlFor="ab-planMean">{tr("현재 평균값 (μ) · baseline mean", "Current mean (μ) · baseline mean")}</label>
+                        <input id="ab-planMean" type="number" step="0.01" min="0" value={planMean} onChange={(e) => setPlanMean(e.target.value)} />
                         <span className="ab-field-hint">{tr(`예: ARPPU ${sym}3,500 / 평균 CPR ${sym}2,800`, `e.g. ARPPU ${sym}3,500 / average CPR ${sym}2,800`)}</span>
                       </div>
                       <div className="ab-field">
-                        <label>{tr("탐지할 최소 lift (%) · MDE (relative)", "Minimum lift to detect (%) · MDE (relative)")}</label>
-                        <input type="number" step="0.1" min="0.1" max="500" value={planMde} onChange={(e) => setPlanMde(e.target.value)} />
+                        <label htmlFor="ab-planMde">{tr("탐지할 최소 lift (%) · MDE (relative)", "Minimum lift to detect (%) · MDE (relative)")}</label>
+                        <input id="ab-planMde" type="number" step="0.1" min="0.1" max="500" value={planMde} onChange={(e) => setPlanMde(e.target.value)} />
                         <span className="ab-field-hint">{tr("μ 대비 10% 변동 = 10", "a 10% change over μ = 10")}</span>
                       </div>
                       <div className="ab-field">
-                        <label>{tr("표준편차 (σ) · 과거 데이터", "Standard deviation (σ) · historical data")}</label>
-                        <input type="number" step="0.01" min="0.01" value={planSigma} onChange={(e) => setPlanSigma(e.target.value)} />
+                        <label htmlFor="ab-planSigma">{tr("표준편차 (σ) · 과거 데이터", "Standard deviation (σ) · historical data")}</label>
+                        <input id="ab-planSigma" type="number" step="0.01" min="0.01" value={planSigma} onChange={(e) => setPlanSigma(e.target.value)} />
                         <span className="ab-field-hint">{tr("σ가 클수록 더 많은 샘플 필요", "Larger σ needs more samples")}</span>
                       </div>
                     </>
@@ -619,23 +667,32 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
 
                 <h3 className="sub-title" style={{ marginTop: "1.5rem" }}>{tr("예산 계산기", "Budget calculator")}</h3>
                 <p style={{ color: "var(--text-secondary)", fontSize: "var(--fs-sm)" }}>
-                  {tr("예상 CPR(Cost Per Result)을 입력하면, 위 샘플 사이즈 기준 필요한 총 예산이 계산됩니다. CPR_B를 비우면 A와 동일하다고 가정합니다.", "Enter the expected CPR (Cost Per Result) to calculate the total budget needed for the sample size above. Leaving CPR_B blank assumes it equals A.")}
+                  {tr("두 그룹의 참여자 수가 같다고 가정해 그룹당 표본 수 × (A 단가 + B 단가)로 계산합니다. 전환당 비용(CPR)은 적용하지 않아요.",
+                    "Assume equal groups. Budget = participants per arm × (A unit cost + B unit cost). Saved costs per conversion are not applied.")}
                 </p>
                 <div className="ab-form-grid">
-                  <div className="ab-field">
-                    <label>{tr(`예상 CPR · Arm A (${sym})`, `Expected CPR · Arm A (${sym})`)}</label>
-                    <input type="number" step="1" min="0" value={planCprA} onChange={(e) => setPlanCprA(e.target.value)} />
-                    <span className="ab-field-hint">{tr("전환 1건당 비용", "Cost per conversion")}</span>
-                  </div>
-                  <div className="ab-field">
-                    <label>{tr(`예상 CPR · Arm B (${sym}, 선택)`, `Expected CPR · Arm B (${sym}, optional)`)}</label>
-                    <input type="number" step="1" min="0" placeholder={tr("비우면 A와 동일", "Leave blank to match A")} value={planCprB} onChange={(e) => setPlanCprB(e.target.value)} />
-                    <span className="ab-field-hint">{tr("CPR이 다른 변형 운영 시", "When the variant has a different CPR")}</span>
-                  </div>
+                  {["A", "B"].map(arm => (
+                    <div className="ab-field" key={arm}>
+                      <label htmlFor={"ab-unit-"+arm}>{arm} · {tr("실험 참여자 1명당 비용", "Cost per participant")} ({sym})</label>
+                      <input type="number" step="any" min="0" required={arm==="A"} id={"ab-unit-"+arm}
+                        value={arm==="A" ? unitA : unitB}
+                        aria-invalid={costErrors[arm]==="cost" || undefined}
+                        aria-describedby={"ab-unit-hint-"+arm}
+                        onInput={event=>{
+                          const invalid = event.currentTarget.validity.badInput;
+                          setBadCost(old=>({...old, [arm]:invalid}));
+                        }}
+                        onChange={event=>(arm==="A" ? setUnitA : setUnitB)(event.target.value)} />
+                      <span id={"ab-unit-hint-"+arm} className="ab-field-hint">
+                        {costErrors[arm]==="cost" ? budgetReason.cost : arm==="A" ? tr("필수 · 0 이상", "Required · zero or more")
+                          : tr("선택 · 비우면 A와 동일, 0은 무료", "Optional · blank matches A, zero means free")}
+                      </span>
+                    </div>
+                  ))}
                 </div>
                 <div className="ab-result" id="ab-plan-budget-result">
                   {!budgetResult ? (
-                    <div className="ab-field-hint" style={{ color: "var(--text-muted)" }}>{tr("CPR A 입력 시 예산이 계산됩니다.", "Enter CPR A to calculate the budget.")}</div>
+                    <div className="ab-field-hint" role={budgetIssue==="missing" ? "status" : "alert"}>{budgetReason[budgetIssue]}</div>
                   ) : (
                     <>
                       <div className="ab-stats-grid">
@@ -644,7 +701,7 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                         <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("총 필요 예산", "Total budget needed")}</div><div className="ab-stat-value tnum">{fmtCurrency(budgetResult.total, currency)}</div></div>
                       </div>
                       <p style={{ marginTop: "0.5rem", fontSize: "var(--fs-xs)", color: "var(--text-muted)" }}>
-                        CPR A = {fmtCurrency(budgetResult.cprA, currency)} · CPR B = {fmtCurrency(budgetResult.cprB, currency)} · {tr("그룹당 표본", "n per arm")} = {planResult.n.toLocaleString()}
+                        {tr("참여자당 단가", "Cost per participant")} · A {sym}{budgetResult.cprA.toLocaleString(undefined,{maximumFractionDigits:8})} · B {sym}{budgetResult.cprB.toLocaleString(undefined,{maximumFractionDigits:8})} · {tr("그룹당 표본", "n per arm")} = {planResult.n.toLocaleString()}
                       </p>
                     </>
                   )}
@@ -656,62 +713,63 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
             {mode === "analyze" && testType === "binary" && (
               <div>
                 <h2 className="section-title">{tr("두 안의 전환율 차이가 우연보다 큰가?", "Is the conversion-rate difference larger than chance?")}</h2>
-                <p style={{ color: "var(--text-secondary)" }}>{tr("각 그룹의 노출 수와 전환 수를 입력하면 Frequentist(z-test)와 Bayesian 결과를 동시에 보여줍니다.", "Enter each arm's exposure count and conversion count to see Frequentist (z-test) and Bayesian results side by side.")}</p>
+                <p style={{ color: "var(--text-secondary)" }}>{tr("노출 수와 전환 수를 입력하면 표본에 맞는 검정과 베이지안 추정치를 함께 보여줍니다.", "Enter exposures and conversions to see the selected test and Bayesian estimates.")}</p>
                 <div className="ab-form-grid ab-form-grid-2col">
                   <div>
                     <div className="ab-arm-title">Arm A · Control</div>
-                    <div className="ab-field"><label>{tr("노출 수 (n_A)", "Exposures (n_A)")}</label><input type="number" min="1" value={anNa} onChange={(e) => setAnNa(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("전환 수 (x_A)", "Conversions (x_A)")}</label><input type="number" min="0" value={anXa} onChange={(e) => setAnXa(e.target.value)} /></div>
+                    <ManualField id="ab-anNa" label={tr("A · 노출 수", "A · Exposures")} value={anNa} onChange={setAnNa} min={1} error={fieldIssue("nA", analyzeBinary)} />
+                    <ManualField id="ab-anXa" label={tr("A · 전환 수", "A · Conversions")} value={anXa} onChange={setAnXa} min={0} max={analyzeBinary?.counts?.nA} error={fieldIssue("xA", analyzeBinary)} />
                   </div>
                   <div>
                     <div className="ab-arm-title">Arm B · Variant</div>
-                    <div className="ab-field"><label>{tr("노출 수 (n_B)", "Exposures (n_B)")}</label><input type="number" min="1" value={anNb} onChange={(e) => setAnNb(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("전환 수 (x_B)", "Conversions (x_B)")}</label><input type="number" min="0" value={anXb} onChange={(e) => setAnXb(e.target.value)} /></div>
+                    <ManualField id="ab-anNb" label={tr("B · 노출 수", "B · Exposures")} value={anNb} onChange={setAnNb} min={1} error={fieldIssue("nB", analyzeBinary)} />
+                    <ManualField id="ab-anXb" label={tr("B · 전환 수", "B · Conversions")} value={anXb} onChange={setAnXb} min={0} max={analyzeBinary?.counts?.nB} error={fieldIssue("xB", analyzeBinary)} />
                   </div>
                 </div>
                 <div className="ab-result" id="ab-an-result">
-                  {designCheck}
+                  {analyzeBinary && !analyzeBinary.invalid && designCheck}
                   {!analyzeBinary ? null : analyzeBinary.invalid ? (
-                    <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("입력값 확인 필요", "Please check your inputs")}</strong><p>{tr("각 그룹 노출 수는 1 이상, 전환 수는 0 ~ 노출 수 범위여야 합니다.", "Each arm's exposure count must be 1 or more, and conversions must be between 0 and the exposure count.")}</p></div></div>
+                    <div className="callout warn" role="alert"><div className="ico">!</div><div className="body"><strong>{tr("입력값 확인 필요", "Please check your inputs")}</strong><p>{tr("각 그룹의 노출 수와 전환 수를 정수로 입력하세요. 전환 수는 노출 수를 넘을 수 없어요.", "Enter whole counts for each arm. Conversions cannot exceed exposures.")}</p></div></div>
                   ) : (() => {
-                    const { freq, bayes, exact } = analyzeBinary;
-                    const liftPositive = freq.liftRel >= 0;
+                    const { freq, bayes } = analyzeBinary;
+                    const exact = freq.testMethod === "fisher";
+                    const liftPositive = freq.liftAbs >= 0;
+                    const pp = tr("%p", " pp");
                     // 판정에 쓰는 p. 정확검정이 있으면 그쪽이 기준이다.
-                    const decisionP = exact ? exact.pValue : freq.pValue;
-                    const winner = bayes.probBWins >= 0.95 ? tr("B 우세 (강한 증거)", "B wins (strong evidence)") : bayes.probBWins >= 0.8 ? tr("B 우세 (보통 증거)", "B wins (moderate evidence)") : bayes.probBWins >= 0.5 ? tr("약한 B 우세", "Weak B lean") : bayes.probBWins >= 0.2 ? tr("약한 A 우세", "Weak A lean") : tr("A 우세 (강한 증거)", "A wins (strong evidence)");
+                    const decisionP = freq.pValue;
+                    const winner = srm.status === "mismatch" ? tr("배정 비율 이상 · 판정 보류", "Allocation mismatch · decision held")
+                      : directionText(bayes.probBWins, tr);
                     return (
                       <div className="ab-result-split">
                         <div className="ab-result-block">
-                          <div className="ab-result-block-title">Frequentist · z-test</div>
+                          <div className="ab-result-block-title">Frequentist · {testLabel(freq, tr)}</div>
                           <div className="ab-stats-grid">
                             <div className="ab-stat"><div className="ab-stat-label">{tr("전환율 A / B", "Conversion rate A / B")}</div><div className="ab-stat-value tnum">{(freq.pA * 100).toFixed(2)}% / {(freq.pB * 100).toFixed(2)}%</div></div>
-                            <div className="ab-stat"><div className="ab-stat-label">{tr("상대 Lift", "Relative lift")}</div><div className="ab-stat-value tnum" style={{ color: liftPositive ? undefined : "#ef4444" }}>{(freq.liftRel * 100).toFixed(2)}%</div></div>
-                            <div className="ab-stat"><div className="ab-stat-label">z-score</div><div className="ab-stat-value tnum">{freq.z.toFixed(3)}</div></div>
+                            <div className="ab-stat"><div className="ab-stat-label">{tr("절대 차이 (B − A)", "Absolute difference (B − A)")}</div>
+                              <div className="ab-stat-value tnum">{freq.liftAbs > 0 ? "+" : ""}{(freq.liftAbs * 100).toFixed(2)}{pp}</div>
+                            </div>
+                            <div className="ab-stat"><div className="ab-stat-label">{tr("상대 Lift", "Relative lift")}</div>
+                              {freq.pA > 0 ? <div className="ab-stat-value tnum" style={{ color: liftPositive ? undefined : "#ef4444" }}>{(freq.liftRel * 100).toFixed(2)}%</div>
+                                : <div>{tr("기준 전환율 A가 0%라 상대 변화율을 계산할 수 없어요.", "Relative change is undefined because A converted at 0%.")}</div>}
+                            </div>
+                            {!exact && <div className="ab-stat"><div className="ab-stat-label">z-score</div><div className="ab-stat-value tnum">{freq.z.toFixed(3)}</div></div>}
                             {/* p값은 **판정에 실제로 쓴 값** 하나만 보여준다. 두 개를 나란히 두면
                                 사용자가 둘을 화해시켜야 하는데, 그건 우리가 할 일이다(§12.14). */}
-                            <div className="ab-stat"><div className="ab-stat-label">p-value</div><div className="ab-stat-value tnum">{decisionP.toFixed(4)} <PvBadge p={decisionP} locale={locale} /></div></div>
-                            <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("절대 차이 95% CI", "Absolute difference 95% CI")}</div><div className="ab-stat-value tnum">[ {(freq.ciLow95 * 100).toFixed(2)}% , {(freq.ciHigh95 * 100).toFixed(2)}% ]</div></div>
+                            <div className="ab-stat"><div className="ab-stat-label">p-value</div><div className="ab-stat-value tnum">{formatExperimentP(decisionP)} <PvBadge p={decisionP} locale={locale} /></div></div>
+                            <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("절대 차이 95% CI", "Absolute difference 95% CI")}</div><div className="ab-stat-value tnum">[ {(freq.ciLow95 * 100).toFixed(2)}{pp}, {(freq.ciHigh95 * 100).toFixed(2)}{pp} ]</div></div>
                             <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("판정", "Verdict")}</div><div className="ab-stat-value" style={{ color: verdictColor(decisionP, liftPositive), fontWeight: 600 }}>{srm.status === "mismatch" ? tr("배정 비율 이상 — 효과 판정 보류", "Allocation mismatch — effect verdict held") : decisionP < 0.05 ? (liftPositive ? tr("통계적 개선 — 실질 효과 확인", "Statistical improvement — check practical effect") : tr("통계적 악화 — 실질 효과 확인", "Statistical decline — check practical effect")) : tr("비유의 (Inconclusive)", "Not significant (Inconclusive)")}</div></div>
                           </div>
-                          {/* 계산 방법은 접기 한 줄. 근거를 결론과 같은 층에 펴지 않는다(§12.14).
-                              문구는 쉬운 말 먼저, 용어는 뒤에(§12.17). */}
-                          {exact && (
-                            <section data-information-section="" className="stat-method">
-                              <header data-information-heading="">{tr("전환이 적어 정확한 계산을 썼습니다", "Low conversion counts — an exact calculation was used")}</header>
-                              <p>{tr(
-                                `전환 수가 적으면 흔히 쓰는 근사 계산(z 검정)이 차이를 실제보다 크게 봅니다. 그래서 근사 없이 세는 방식(Fisher 정확검정)으로 판정했습니다. 참고로 근사 계산의 p값은 ${freq.pValue.toFixed(4)}입니다.`,
-                                `With few conversions the usual approximation (z-test) overstates the difference, so the verdict uses an exact count-based calculation (Fisher's exact test). For reference, the approximate p-value is ${freq.pValue.toFixed(4)}.`,
-                              )}</p>
-                            </section>
-                          )}
+                          {exact && <p className="muted">{intervalNote(tr)}</p>}
                         </div>
                         <div className="ab-result-block">
                           <div className="ab-result-block-title">Bayesian · Beta-Binomial</div>
                           <div className="ab-stats-grid">
                             <div className="ab-stat"><div className="ab-stat-label">P(B &gt; A)</div><div className="ab-stat-value tnum">{(bayes.probBWins * 100).toFixed(2)}%</div></div>
-                            <div className="ab-stat"><div className="ab-stat-label">{tr("사후평균 Lift", "Posterior-mean lift")}</div><div className="ab-stat-value tnum">{(bayes.expectedLift * 100).toFixed(2)}%</div></div>
-                            <div className="ab-stat"><div className="ab-stat-label">A 95% CI</div><div className="ab-stat-value tnum">[ {(bayes.ciA[0] * 100).toFixed(2)} , {(bayes.ciA[1] * 100).toFixed(2)} ]</div></div>
-                            <div className="ab-stat"><div className="ab-stat-label">B 95% CI</div><div className="ab-stat-value tnum">[ {(bayes.ciB[0] * 100).toFixed(2)} , {(bayes.ciB[1] * 100).toFixed(2)} ]</div></div>
+                            {freq.pA > 0 && <div className="ab-stat"><div className="ab-stat-label">{tr("사후평균 Lift", "Posterior-mean lift")}</div><div className="ab-stat-value tnum">{(bayes.expectedLift * 100).toFixed(2)}%</div></div>}
+                            {["A","B"].map(arm => <div key={arm} className="ab-stat">
+                              <div className="ab-stat-label">{arm}{tr(" 전환율 95% 신용구간", " rate 95% credible interval")}</div>
+                              <div className="ab-stat-value tnum">[ {bayes["ci"+arm].map(x=>(x*100).toFixed(2)+"%").join(", ")} ]</div>
+                            </div>)}
                             <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("의사결정 권고", "Recommended decision")}</div><div className="ab-stat-value">{winner}</div></div>
                           </div>
                         </div>
@@ -729,27 +787,27 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                 <div className="ab-form-grid ab-form-grid-2col">
                   <div>
                     <div className="ab-arm-title">Arm A · Control</div>
-                    <div className="ab-field"><label>{tr("표본 수 (n_A)", "Sample size (n_A)")}</label><input type="number" min="1" value={ancNa} onChange={(e) => setAncNa(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("평균 (μ_A)", "Mean (μ_A)")}</label><input type="number" step="0.01" value={ancMa} onChange={(e) => setAncMa(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("표준편차 (s_A)", "Standard deviation (s_A)")}</label><input type="number" step="0.01" min="0" value={ancSa} onChange={(e) => setAncSa(e.target.value)} /></div>
+                    <ManualField id="ab-ancNa" label={tr("A · 표본 수", "A · Sample size")} value={ancNa} onChange={setAncNa} min={2} error={fieldIssue("nA", analyzeContinuous)} />
+                    <ManualField id="ab-ancMa" label={tr("A · 평균", "A · Mean")} value={ancMa} onChange={setAncMa} count={false} error={fieldIssue("mA", analyzeContinuous)} />
+                    <ManualField id="ab-ancSa" label={tr("A · 표준편차", "A · Standard deviation")} value={ancSa} onChange={setAncSa} min={0} count={false} error={fieldIssue("sA", analyzeContinuous)} />
                   </div>
                   <div>
                     <div className="ab-arm-title">Arm B · Variant</div>
-                    <div className="ab-field"><label>{tr("표본 수 (n_B)", "Sample size (n_B)")}</label><input type="number" min="1" value={ancNb} onChange={(e) => setAncNb(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("평균 (μ_B)", "Mean (μ_B)")}</label><input type="number" step="0.01" value={ancMb} onChange={(e) => setAncMb(e.target.value)} /></div>
-                    <div className="ab-field"><label>{tr("표준편차 (s_B)", "Standard deviation (s_B)")}</label><input type="number" step="0.01" min="0" value={ancSb} onChange={(e) => setAncSb(e.target.value)} /></div>
+                    <ManualField id="ab-ancNb" label={tr("B · 표본 수", "B · Sample size")} value={ancNb} onChange={setAncNb} min={2} error={fieldIssue("nB", analyzeContinuous)} />
+                    <ManualField id="ab-ancMb" label={tr("B · 평균", "B · Mean")} value={ancMb} onChange={setAncMb} count={false} error={fieldIssue("mB", analyzeContinuous)} />
+                    <ManualField id="ab-ancSb" label={tr("B · 표준편차", "B · Standard deviation")} value={ancSb} onChange={setAncSb} min={0} count={false} error={fieldIssue("sB", analyzeContinuous)} />
                   </div>
                 </div>
                 <div className="ab-result" id="ab-anc-result">
                   {!analyzeContinuous ? null : analyzeContinuous.invalid ? (
-                    <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("입력값 확인 필요", "Please check your inputs")}</strong><p>{analyzeContinuous.reason === "insufficient_variation"
+                    <div className="callout warn" role="alert"><div className="ico">!</div><div className="body"><strong>{tr("입력값 확인 필요", "Please check your inputs")}</strong><p>{analyzeContinuous.reason === "insufficient_variation"
                       ? tr("Welch 검정에는 각 그룹 최소 2명과 적어도 한 그룹의 양수 표준편차가 필요합니다. 변동이 전혀 없으면 p-value를 추정하지 않습니다.", "A Welch test needs at least two observations per arm and positive standard deviation in at least one arm. No p-value is estimated when there is no variation.")
                       : analyzeContinuous.reason === "numerical_error"
                         ? tr("입력값의 크기가 계산 가능한 범위를 벗어나 평균 차이와 불확실성을 안전하게 계산하지 못했습니다. 단위를 축소해 다시 입력하세요. 이 상태에서는 p-value를 만들지 않습니다.", "The input scale exceeds the safe numerical range for the mean difference and uncertainty. Rescale the unit and try again. No p-value is produced in this state.")
                         : tr("각 그룹은 n ≥ 2이고, mean / sd는 숫자이며, sd ≥ 0이어야 합니다.", "Each arm needs n ≥ 2; mean and sd must be numeric, and sd must be ≥ 0.")}</p></div></div>
                   ) : (() => {
                     const { r, smallSample } = analyzeContinuous;
-                    const liftPositive = r.liftRel >= 0;
+                    const liftPositive = r.liftAbs >= 0;
                     return (
                       <>
                         {smallSample && (
@@ -758,16 +816,17 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                         <div className="ab-result-split">
                           <div className="ab-result-block" style={{ gridColumn: "1 / -1" }}>
                             <div className="ab-result-block-title">{tr("Welch t 검정 · 평균 비교", "Welch's t-test · mean comparison")}</div>
+                            <p className="muted">{tr("두 그룹의 관측값이 서로 독립이고 측정 단위가 같다고 가정합니다. 매출은 증가, CPR 같은 비용은 감소가 유리할 수 있어요.", "Assumes independent observations and the same units in both groups. Higher revenue or lower costs such as CPR may be preferable.")}</p>
                             <div className="ab-stats-grid">
-                              <div className="ab-stat"><div className="ab-stat-label">{tr("평균 A / B", "Mean A / B")}</div><div className="ab-stat-value tnum">{fmtCurrency(r.meanA, currency)} / {fmtCurrency(r.meanB, currency)}</div></div>
-                              <div className="ab-stat"><div className="ab-stat-label">{tr("표준편차 A / B", "Standard deviation A / B")}</div><div className="ab-stat-value tnum">{fmtCurrency(r.sdA, currency)} / {fmtCurrency(r.sdB, currency)}</div></div>
-                              <div className="ab-stat"><div className="ab-stat-label">{tr("절대 차이 (B - A)", "Absolute difference (B - A)")}</div><div className="ab-stat-value tnum" style={{ color: liftPositive ? undefined : "#ef4444" }}>{fmtCurrency(r.liftAbs, currency)}</div></div>
-                              <div className="ab-stat"><div className="ab-stat-label">{tr("상대 Lift", "Relative lift")}</div><div className="ab-stat-value tnum" style={{ color: liftPositive ? undefined : "#ef4444" }}>{(r.liftRel * 100).toFixed(2)}%</div></div>
+                              <div className="ab-stat"><div className="ab-stat-label">{tr("평균 A / B", "Mean A / B")}</div><div className="ab-stat-value tnum">{fmtMean(r.meanA, currency)} / {fmtMean(r.meanB, currency)}</div></div>
+                              <div className="ab-stat"><div className="ab-stat-label">{tr("표준편차 A / B", "Standard deviation A / B")}</div><div className="ab-stat-value tnum">{fmtMean(r.sdA, currency)} / {fmtMean(r.sdB, currency)}</div></div>
+                              <div className="ab-stat"><div className="ab-stat-label">{tr("절대 차이 (B - A)", "Absolute difference (B - A)")}</div><div className="ab-stat-value tnum">{fmtMean(r.liftAbs, currency)}</div></div>
+                              <div className="ab-stat"><div className="ab-stat-label">{tr("상대 Lift", "Relative lift")}</div><div className="ab-stat-value tnum">{r.meanA > 0 ? (r.liftRel * 100).toFixed(2) + "%" : tr("기준 평균이 0 이하라 계산할 수 없어요.", "Unavailable for a nonpositive baseline.")}</div></div>
                               <div className="ab-stat"><div className="ab-stat-label">t-score</div><div className="ab-stat-value tnum">{r.z.toFixed(3)}</div></div>
-                              <div className="ab-stat"><div className="ab-stat-label">p-value</div><div className="ab-stat-value tnum">{r.pValue.toFixed(4)} <PvBadge p={r.pValue} locale={locale} /></div></div>
-                              <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("평균차 95% CI", "Mean difference 95% CI")}</div><div className="ab-stat-value tnum">[ {fmtCurrency(r.ciLow95, currency)} , {fmtCurrency(r.ciHigh95, currency)} ]</div></div>
+                              <div className="ab-stat"><div className="ab-stat-label">p-value</div><div className="ab-stat-value tnum">{formatExperimentP(r.pValue)} <PvBadge p={r.pValue} locale={locale} /></div></div>
+                              <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("평균차 95% CI", "Mean difference 95% CI")}</div><div className="ab-stat-value tnum">[ {fmtMean(r.ciLow95, currency)} , {fmtMean(r.ciHigh95, currency)} ]</div></div>
                               <div className="ab-stat"><div className="ab-stat-label">Welch-Satterthwaite df</div><div className="ab-stat-value tnum">{r.df.toFixed(1)}</div></div>
-                              <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("판정", "Verdict")}</div><div className="ab-stat-value" style={{ color: verdictColor(r.pValue, liftPositive), fontWeight: 600 }}>{r.pValue < 0.05 ? (liftPositive ? tr("유의미한 개선", "Significant improvement") : tr("유의미한 악화", "Significant decline")) : tr("비유의 (Inconclusive)", "Not significant (Inconclusive)")}</div></div>
+                              <div className="ab-stat" style={{ gridColumn: "1 / -1" }}><div className="ab-stat-label">{tr("판정", "Verdict")}</div><div className="ab-stat-value" style={{ fontWeight: 600 }}>{r.pValue < 0.05 ? (liftPositive ? tr("통계적으로 유의한 증가", "Statistically significant increase") : tr("통계적으로 유의한 감소", "Statistically significant decrease")) : tr("비유의 (Inconclusive)", "Not significant (Inconclusive)")}</div></div>
                             </div>
                           </div>
                         </div>
@@ -832,40 +891,46 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
             <p style={{ color: "var(--text-secondary)" }}>{tr("표본 수(그룹당)가 커질수록 통계적으로 탐지 가능한 최소 효과 크기(MDE)가 줄어듭니다. baseline 전환율이 낮을수록 더 많은 표본이 필요합니다.", "As the sample size (per arm) grows, the minimum detectable effect (MDE) shrinks. A lower baseline conversion rate needs more samples.")}</p>
             <div className="ab-form-grid">
               <div className="ab-field">
-                <label>{tr("현재 전환율 (%) · baseline", "Current conversion rate (%) · baseline")}</label>
-                <input type="number" step="0.01" min="0.01" max="99.99" value={pcBaseline} onChange={(e) => setPcBaseline(e.target.value)} />
+                <label htmlFor="ab-pc-rate">{tr("현재 전환율 (%) · baseline", "Current conversion rate (%) · baseline")}</label>
+                <input id="ab-pc-rate" type="number" required aria-invalid={!powerPoints}
+                  aria-describedby={curveSummary ? "ab-pc-summary" : "ab-pc-error"} step="0.01" min="0.01" max="99.99" value={pcBaseline} onChange={(e) => setPcBaseline(e.target.value)} />
               </div>
               <div className="ab-field">
-                <label>{tr("유의수준 α", "Significance level α")}</label>
-                <select value={pcAlpha} onChange={(e) => setPcAlpha(e.target.value)}>
+                <label htmlFor="ab-pc-alpha">{tr("유의수준 α", "Significance level α")}</label>
+                <select id="ab-pc-alpha" value={pcAlpha} onChange={(e) => setPcAlpha(e.target.value)}>
                   <option value="0.10">{tr("0.10 (90% 신뢰)", "0.10 (90% confidence)")}</option>
                   <option value="0.05">{tr("0.05 (95% 신뢰)", "0.05 (95% confidence)")}</option>
                   <option value="0.01">{tr("0.01 (99% 신뢰)", "0.01 (99% confidence)")}</option>
                 </select>
               </div>
               <div className="ab-field">
-                <label>{tr("검정력 (Power)", "Statistical power")}</label>
-                <select value={pcPower} onChange={(e) => setPcPower(e.target.value)}>
+                <label htmlFor="ab-pc-power">{tr("검정력 (Power)", "Statistical power")}</label>
+                <select id="ab-pc-power" value={pcPower} onChange={(e) => setPcPower(e.target.value)}>
                   <option value="0.70">0.70</option>
                   <option value="0.80">0.80</option>
                   <option value="0.90">0.90</option>
                 </select>
               </div>
             </div>
-            <FigureHead exportTitle={locale === "en" ? "Experiment power curve" : "실험 검정력 곡선"} target={() => document.getElementById("ab-power-chart")} fileName="ab_power_curve" locale={locale} />
-            <div className="chart-container" style={{ height: "340px" }}>
-              <canvas id="ab-power-chart"></canvas>
-            </div>
+            {curveSummary ? <>
+              <p className="tnum" id="ab-pc-summary" role="status">{curveSummary}</p>
+              <FigureHead exportTitle={tr("실험 검정력 곡선", "Experiment power curve")} target={() => document.getElementById("ab-power-chart")} fileName="ab_power_curve" locale={locale} />
+              <div className="chart-container" style={{ height: "340px" }}>
+                <canvas id="ab-power-chart" role="img" aria-label={tr("검정력 곡선", "Power curve")} aria-describedby="ab-pc-summary" />
+              </div>
+            </> : <p id="ab-pc-error" role="alert" className="callout warn">{!powerPoints
+              ? tr("현재 전환율을 0.01~99.99% 범위에서 소수 둘째 자리까지 입력하세요.", "Enter a conversion rate from 0.01% to 99.99% with up to two decimal places.")
+              : tr("표시 범위에서 MDE를 추정할 수 없어요. 기준율과 검정력을 확인하세요.", "MDE is unavailable for this sample range. Check the baseline and power.")}</p>}
           </RecipeBlock>
 
           <section data-information-section="" className="block" id="s-notes">
             <header data-information-heading="" className="section-title" style={{ }}>{tr("전문가용 통계 노트", "Statistical notes for experts")}</header>
             <ul>
-              <li><strong>Binary (CVR) · z-test</strong>: <code className="inline">z = (p̂_B - p̂_A) / √(p̄(1-p̄)(1/n_A + 1/n_B))</code>. {tr("p-value < α 시 귀무가설 기각.", "Reject the null hypothesis when p-value < α.")}</li>
+              <li><strong>Binary (CVR) · z-test</strong>: <code className="inline">z = (p̂_B - p̂_A) / √(p̄(1-p̄)(1/n_A + 1/n_B))</code>. {tr("희소 표본은 Fisher 정확검정으로 판정합니다.", "Sparse samples use Fisher’s exact test for the verdict.")}</li>
               <li><strong>Binary · Sample Size</strong>: <code className="inline">n = 2 × (z_α/2 + z_β)² × p̄(1-p̄) / δ²</code></li>
               <li><strong>Continuous · Welch t</strong>: <code className="inline">t = (μ̂_B - μ̂_A) / √(s_A²/n_A + s_B²/n_B)</code>. {tr("Welch–Satterthwaite 자유도의 Student-t 분포로 p-value와 95% 신뢰구간을 함께 계산합니다.", "The p-value and 95% confidence interval use the Student-t distribution with Welch–Satterthwaite degrees of freedom.")}</li>
               <li><strong>Bayesian</strong>: {tr("Binary 전용. 사전 Beta(1,1), 사후 Beta(1+x, 1+n-x)를 결정론적 수치계산(정확 유한합·정규근사·적응형 적분)으로 비교합니다.", "Binary only. Beta(1+x, 1+n-x) posteriors under a Beta(1,1) prior are compared deterministically using an exact finite sum, normal approximation, or adaptive integration.")}</li>
-              <li><strong>{tr("예산 계산", "Budget calculation")}</strong>: <code className="inline">Total Budget = n_per_arm × (CPR_A + CPR_B)</code>.</li>
+              <li><strong>{tr("예산 계산", "Budget calculation")}</strong>: <code className="inline">Total Budget = n_per_arm × (unit_cost_A + unit_cost_B)</code>.</li>
               <li><strong>{tr("파워 커브", "Power curve")}</strong>: {tr("sample size 기준으로 역산(이분 탐색)하여 탐지 가능한 최소 MDE 도출.", "Derived by inverting sample size (binary search) to find the minimum detectable MDE.")}</li>
             </ul>
           </section>
@@ -875,14 +940,16 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
       {activeTab === "readout" && (
         <>
           {/* 결과가 있으면 데이터·설계 확인은 맥락 한 줄 + "조건 바꾸기" 창으로 접는다(§1.1c 결정 4). */}
-          {readoutData && !readoutData.invalidRows && (
+          {readoutData?.sig && (
             <ReportContext locale={locale} dialogTitle={tr("데이터와 실험 설계", "Data and test design")} parts={[
               { text: isDemoData(csvData) ? tr("예시 데이터", "Sample data") : (csvData?.fileName || tr("업로드한 데이터", "Uploaded data")), emphasis: true },
               { text: tr(`${(csvData?.raw?.length || 0).toLocaleString()}행`, `${(csvData?.raw?.length || 0).toLocaleString()} rows`) },
               { text: readoutData.mass?.rows?.length ? tr(`그룹 ${readoutData.mass.rows.length}개`, `${readoutData.mass.rows.length} groups`) : "Control vs Test" },
-              { text: isDesignConfirmed ? tr("설계 확인함", "Design confirmed") : tr("설계 미확인", "Design not confirmed") },
+              hasTwoArms && { text: isDesignConfirmed ? tr("사전 설계 직접 확인", "Design self-reported") : tr("설계 미확인", "Design not confirmed") },
+              { text: designSummary(srm.status, locale) },
             ]}>
               {designCheck}
+              {uploader}
             </ReportContext>
           )}
           {!readoutData && <section className="block" id="s-prep">
@@ -905,14 +972,21 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                     reason={tr("빈 매핑 템플릿으로 팀의 원본 컬럼을 먼저 정렬하세요", "Use the blank mapping template to align source columns with your team")}
                     source="experiment_empty_state"
                   />
-                  <div style={{ marginTop: "1rem" }}><CsvUploader toolId="5-4" showMatrix={false} locale={locale} /></div>
+                  <p className="muted">{armFlagHint}</p>
+                  <div style={{ marginTop: "1rem" }}>{uploader}</div>
                 </div>
               </div>
             ) : null}
           </section>}
 
-          {readoutData?.invalidRows ? (
-            <div className="callout warn"><div className="ico">!</div><div className="body"><strong>{tr("판독할 수 없는 행이 있습니다", "Some rows cannot be read")}</strong><p>{tr(`${readoutData.invalidRows.toLocaleString()}행에서 전환수는 0 이상이고 분모 이하여야 하며, 분모는 0보다 커야 합니다. 원본 값을 수정한 뒤 다시 분석하세요.`, `In ${readoutData.invalidRows.toLocaleString()} row(s), conversions must be between 0 and the denominator, and the denominator must be greater than 0. Correct the source values and analyze again.`)}</p></div></div>
+          {readoutData?.issues ? (
+            <>
+              <div className="callout warn" role="alert"><div className="ico">!</div><div className="body">
+                <strong>{tr("판독할 수 없는 행이 있습니다", "Some rows cannot be read")}</strong>
+                <p>{describeExperimentIssues(readoutData, locale)}</p>
+              </div></div>
+              {uploader}
+            </>
           ) : readoutData && (
             <>
               <section className="block" id="s-readout-sig">
@@ -921,7 +995,10 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                 </div>
                 {readoutData.sig ? (() => {
                   const s = readoutData.sig;
-                  const liftPositive = s.liftRel >= 0;
+                  const liftPositive = s.liftAbs >= 0;
+                  const exact = s.testMethod === "fisher";
+                  const method = testLabel(s, tr);
+                  const pp = tr("%p", " pp");
                   const isSignificant = s.pValue < 0.05;
                   const testArmCount = readoutData.mass
                     ? readoutData.mass.rows.filter((row) => !row.isControl).length
@@ -976,9 +1053,20 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                       );
                   return (
                     <ResultActionCard
+                      coreFigure={<PlotRows locale={locale} title={tr("그룹별 관측 전환율","Observed conversion by arm")}
+                        format={v=>(100*v).toFixed(2)+"%"}
+                        rows={readoutData.mass?.rows?.map((row,i)=>({
+                          id:i,label:row.name+(row.isControl?tr(" · 대조"," · control"):""),value:row.rate,
+                          detail:<>{tr("표본 ","Sample ")}{row.n.toLocaleString()} · {row.isControl?tr("기준 그룹","Reference arm"):
+                            testLabel(row,tr)+" · Holm p "+formatExperimentP(row.pValue)+" · "+gapLabel(row.rate-s.pA,tr)}</>
+                        }))||[
+                          {id:"c",label:"Control",value:s.pA,detail:readoutData.cNum+" / "+readoutData.cDen},
+                          {id:"t",label:"Test",value:s.pB,detail:readoutData.tNum+" / "+readoutData.tDen+" · "+method+" · p "+formatExperimentP(s.pValue)}
+                        ]}/>}
                       toolId="5-4"
                       locale={locale}
                       decisionReview={canPrefillDecision}
+                      onOpenProjects={() => rememberReadout(canPrefillDecision)}
                       decisionPrefill={canPrefillDecision ? { conclusion, action, metric, baseline, reviewQuestion } : null}
                       resultState={srm.status === "mismatch" ? "insufficient" : "ready"}
                       tone={srm.status === "mismatch" ? "neutral" : isSignificant ? (liftPositive ? "good" : "bad") : "neutral"}
@@ -987,38 +1075,41 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                       points={testArmCount > 1 ? [{
                         cls: "muted",
                         text: tr(
-                          `이 수치는 ${testArmCount}개 variant를 합친 참고값입니다. 실행 결정은 아래 Holm 보정 arm별 표에서 한 variant를 특정한 뒤 내리세요.`,
-                          `This is a reference aggregate across ${testArmCount} variants. Choose one specific variant from the Holm-adjusted arm table below before making an operating decision.`,
+                          `이 수치는 ${testArmCount}개 variant를 합친 참고값입니다. 합산값만으로 개별 실험군을 선택할 수 없습니다. 그룹별 차이와 Holm 보정 p값을 확인하세요.`,
+                          `This combines ${testArmCount} variants. A pooled result cannot identify a winning variant. Check each difference and its Holm-adjusted p-value.`,
                         ),
                       }] : []}
                       stats={[
                         { label: tr("Control 전환율", "Control rate"), value: `${readoutData.cRate.toFixed(2)}%`, detail: `${readoutData.cNum.toLocaleString()}/${readoutData.cDen.toLocaleString()}` },
                         { label: tr("Test 전환율", "Test rate"), value: `${readoutData.tRate.toFixed(2)}%`, detail: `${readoutData.tNum.toLocaleString()}/${readoutData.tDen.toLocaleString()}` },
-                        { label: tr("상대 Lift", "Relative lift"), value: `${s.liftRel >= 0 ? "+" : ""}${(s.liftRel * 100).toFixed(2)}%` },
-                        { label: "p-value", value: s.pValue.toFixed(4), detail: s.pValue < 0.05 ? tr("차이 후보", "Difference candidate") : tr("판정 보류", "Inconclusive") },
+                        s.liftRel == null
+                          ? { label: tr("절대 차이", "Absolute difference"), value: gapLabel(s.liftAbs, tr) }
+                          : { label: tr("상대 Lift", "Relative lift"), value: `${s.liftRel >= 0 ? "+" : ""}${(s.liftRel * 100).toFixed(2)}%`, detail: gapLabel(s.liftAbs, tr) },
+                        { label: method + " · p-value", value: formatExperimentP(s.pValue), detail: srm.status === "mismatch" || !isSignificant ? tr("판정 보류", "Inconclusive") : tr("차이 후보", "Difference candidate") },
                       ]}
                       workbookExport={() => ({
-                        calculationMode: "exact_after_preprocessing",
+                        calculationMode: exact || readoutData.mass ? "hybrid_engine_output" : "exact_after_preprocessing",
                         calculationTables: [{
                           name: "EXPERIMENT_DESIGN",
                           title: tr("설계·SRM·동등성 점검", "Design, SRM and equivalence checks"),
                           rows: [["design_confirmed", "planned_control_share", "srm_status", "srm_p", "alarm_threshold", "equivalence_status", "margin_pp", "lower_90_pp", "upper_90_pp"],
-                            [isDesignConfirmed, num(plannedShare) / 100 || "", srm.status, srm.pValue ?? "", 0.001, equivalence.status, num(equivalenceMargin) || "", equivalence.lowerPp ?? "", equivalence.upperPp ?? ""]],
+                            [hasTwoArms ? isDesignConfirmed : "", srm.share ?? "", srm.status, srm.pValue ?? "", hasTwoArms ? 0.001 : "", equivalence.status, equivalence.margin ?? "", equivalence.lowerPp ?? "", equivalence.upperPp ?? ""]],
                         }, {
                           name: "AB_READOUT",
                           title: tr("Control·Test 두 비율 검정", "Control vs Test two-proportion test"),
-                          note: tr("그룹 집계 입력에서 전환율·Lift·z·양측 p를 수식으로 재현", "Recalculates rates, lift, z, and the two-sided p-value from aggregated arm inputs"),
+                          note: tr("기준율 0이면 상대 Lift는 빈칸입니다. Fisher p값은 분석 시점의 고정값입니다. 입력 변경 후 사이트에서 다시 판독하세요.", "Relative lift is blank at a zero baseline. Fisher p-values are fixed at analysis time. Rerun the test after edits."),
                           rows: [
-                            ["control_conversions_input", "control_denominator_input", "test_conversions_input", "test_denominator_input", "control_rate", "test_rate", "absolute_difference", "relative_lift", "pooled_rate", "z_score", "two_sided_p_value"],
+                            ["control_conversions_input", "control_denominator_input", "test_conversions_input", "test_denominator_input", "control_rate", "test_rate", "absolute_difference", "relative_lift", "pooled_rate", "z_score", "two_sided_p_value", "test_method", "absolute_difference_pp"],
                             [
                               readoutData.cNum, readoutData.cDen, readoutData.tNum, readoutData.tDen,
-                              { formula: "=IFERROR(A2/B2,0)", numberFormat: "0.00%" },
-                              { formula: "=IFERROR(C2/D2,0)", numberFormat: "0.00%" },
+                              { formula: "=A2/B2", numberFormat: "0.00%" },
+                              { formula: "=C2/D2", numberFormat: "0.00%" },
                               { formula: "=F2-E2", numberFormat: "0.00%" },
-                              { formula: "=IFERROR(F2/E2-1,0)", numberFormat: "0.00%" },
-                              { formula: "=IFERROR((A2+C2)/(B2+D2),0)", numberFormat: "0.00%" },
-                              { formula: "=IFERROR(G2/SQRT(I2*(1-I2)*(1/B2+1/D2)),0)" },
-                              { formula: "=ERFC(ABS(J2)/SQRT(2))" },
+                              { formula: '=IF(E2=0,"",F2/E2-1)', numberFormat: "0.00%" },
+                              { formula: "=(A2+C2)/(B2+D2)", numberFormat: "0.00%" },
+                              exact ? "" : { formula: "=G2/SQRT(I2*(1-I2)*(1/B2+1/D2))" },
+                              exact ? s.pValue : { formula: "=ERFC(ABS(J2)/SQRT(2))" },
+                              s.testMethod, { formula: "=G2*100", numberFormat: "0.00" },
                             ],
                           ],
                         }, ...(readoutData.mass?.rows?.length ? [{
@@ -1026,22 +1117,29 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                           title: tr("arm별 엔진 출력", "Engine output by arm"),
                           note: tr("다중 비교의 Holm 보정과 Bayesian 승률은 브라우저 엔진 출력", "Holm adjustment and Bayesian win probability are browser-engine outputs"),
                           rows: [
-                            ["arm", "is_control", "sample_size", "conversion_rate_engine", "relative_lift_engine", "z_engine", "holm_p_engine", "test_method_engine", "ci_low_engine", "ci_high_engine", "bayesian_win_probability_engine"],
-                            ...readoutData.mass.rows.map((row) => [row.name, row.isControl ? 1 : 0, row.n, row.rate, row.liftRel ?? "", row.z ?? "", row.pValue ?? "", row.testMethod ?? "", row.ciLow95 ?? "", row.ciHigh95 ?? "", row.probBWins ?? ""]),
+                            ["arm", "is_control", "sample_size", "conversion_rate_engine", "relative_lift_engine", "z_engine", "holm_p_engine", "test_method_engine", "ci_low_approx_pp", "ci_high_approx_pp", "bayesian_win_probability_engine", "absolute_difference_pp"],
+                            ...readoutData.mass.rows.map(row => [row.name, row.isControl ? 1 : 0, row.n, row.rate,
+                              row.isControl || !readoutData.cNum ? "" : row.liftRel,
+                              row.isControl || row.testMethod === "fisher" ? "" : row.z,
+                              row.isControl ? "" : row.pValue, row.testMethod ?? "",
+                              row.isControl ? "" : row.ciLow95 * 100, row.isControl ? "" : row.ciHigh95 * 100,
+                              row.isControl ? "" : row.probBWins, row.isControl ? "" : (row.rate - s.pA) * 100]),
                           ],
                         }] : [])],
                         method: {
-                          name: "two-proportion-z-test",
-                          version: "ab-readout-v1",
+                          name: exact ? "Fisher exact test" : "two-proportion-z-test",
+                          version: "ab-readout-v2",
                           assumptions: [tr("그룹 합계는 현재 매핑과 arm 선택을 반영한 전처리 입력입니다.", "Arm totals are preprocessing inputs from the current mapping and arm selection.")],
-                          limitations: [tr("비유의는 효과 없음이 아니라 현재 표본에서 판단 보류입니다. arm별 Holm 보정과 Bayesian 값은 엔진 출력입니다.", "Non-significance means inconclusive for the current sample, not no effect. Per-arm Holm and Bayesian values are engine outputs.")],
+                          limitations: [tr("비유의는 현재 표본에서 판단 보류입니다. 각 그룹의 Holm 보정값과 베이지안 추정치는 분석 시점의 값입니다.", "Non-significance is inconclusive. Per-arm Holm and Bayesian estimates are fixed at analysis time."), ...(exact ? [intervalNote(tr)] : [])],
                         },
                       })}
                     >
                       <div className="analysis-evidence-strip">
                         <p>{tr("통계적 차이와 실행 가능한 개선인지는 구분해서 판단하세요.", "Distinguish statistical differences from actionable improvements.")}</p>
                         <InfoPopover label={tr("통계·해석 기준", "Statistics and interpretation")} glyph={tr("통계·해석 기준", "Statistics and interpretation")} className="analysis-evidence-button">
-                          <p className="tnum">z={s.z.toFixed(3)} · 95% CI [{(s.ciLow95 * 100).toFixed(2)}%, {(s.ciHigh95 * 100).toFixed(2)}%] · <PvBadge p={s.pValue} locale={locale} /></p>
+                          <p className="tnum">{method} · {formatExperimentP(s.pValue, true)} <PvBadge p={s.pValue} locale={locale} /></p>
+                          <p className="tnum">{!exact && `z=${s.z.toFixed(3)} · `}{tr("절대 차이 근사", "Approx. absolute difference")} 95% CI [{(s.ciLow95 * 100).toFixed(2)}{pp}, {(s.ciHigh95 * 100).toFixed(2)}{pp}]</p>
+                          {exact && <p>{intervalNote(tr)}</p>}
                           <p>{tr("비유의는 효과 없음의 증명이 아니라 현재 표본에서 판정 보류입니다.", "Non-significance is not proof of no effect; it is inconclusive for the current sample.")}</p>
                           <p>{tr("사전 MDE·검정력을 지정하지 않은 사후 판정에서는 검정력을 역산하지 않습니다. 설계 탭의 목표 Power와 필요한 표본을 함께 기록하세요.", "Post-hoc power is not back-calculated without a pre-specified MDE and target power. Record the target power and required sample size in the design tab.")}</p>
                         </InfoPopover>
@@ -1062,8 +1160,10 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                       <>Control: <strong>{readoutData.mass.control.name}</strong> (n={readoutData.mass.control.n.toLocaleString()}, conversion rate {((readoutData.mass.control.x / readoutData.mass.control.n) * 100).toFixed(2)}%)</>,
                     )}
                   </p>
-                  <p className="muted" style={{ fontSize: "var(--fs-xs)", margin: "0 0 10px" }}>{tr("여러 변형의 판정에는 Holm 보정 p-value를 사용합니다. 전환이 적은 변형은 정규근사가 p를 과소평가하므로 정확검정(Fisher)으로 판정합니다 — 어느 검정을 썼는지는 '검정' 열에 있습니다. 표의 95% CI는 각 비교의 pointwise 구간이라 다중비교 보정 구간은 아닙니다.", "Significance uses Holm-adjusted p-values across variants. For low-conversion arms the normal approximation understates p, so the verdict moves to the exact (Fisher) test — the Test column says which one ran. The 95% CIs are pointwise for each comparison, not multiplicity-adjusted intervals.")}</p>
+                  <p className="muted">{tr("판정은 각 검정의 Holm 보정 p값을 따릅니다. 95% CI는 다중비교 보정 전의 정규근사 구간입니다.", "Use Holm-adjusted p-values for decisions. The 95% CIs are unadjusted normal approximations.")}</p>
+                  {readoutData.cNum === 0 && <p>{tr("대조군 전환율이 0%라 절대 차이만 표시합니다.", "Control converted at 0%, so only absolute differences are available.")}</p>}
                   <DataTable
+                    ariaLabel={tr("그룹별 전환율과 Holm 보정 p값", "Conversion rates and Holm-adjusted p-values by arm")}
                     rows={readoutData.mass.rows}
                     rowKey={(r, i) => i}
                     emptyText={tr("데이터 없음", "No data")}
@@ -1071,11 +1171,12 @@ export default function AbTestHoldout({ locale = "ko" } = {}) {
                       { key: "name", label: "Arm", align: "left", fmt: (_, r) => <>{r.name}{r.isControl ? <span style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}> (control)</span> : ""}</> },
                       { key: "n", label: tr("표본수", "Sample size"), align: "right", fmt: (v) => v.toLocaleString() },
                       { key: "rate", label: tr("전환율", "Conv. rate"), align: "right", fmt: (v) => (v * 100).toFixed(2) + "%" },
-                      { key: "liftRel", label: tr("대조군 대비 Lift", "Lift vs control"), align: "right", fmt: (_, r) => r.isControl ? "—" : <span style={{ color: r.liftRel >= 0 ? undefined : "#ef4444" }}>{(r.liftRel * 100).toFixed(2)}%</span> },
-                      { key: "z", label: "z", align: "right", fmt: (_, r) => r.isControl ? "—" : r.z.toFixed(3) },
-                      { key: "pValue", label: "Holm p-value", align: "right", fmt: (_, r) => r.isControl ? "—" : r.pValue.toFixed(4) },
-                      { key: "testMethod", label: tr("검정", "Test"), align: "left", fmt: (_, r) => r.isControl ? "—" : r.testMethod === "fisher" ? <span title={tr("전환이 적어 정규근사 대신 정확검정으로 판정했습니다.", "Low conversion counts: the verdict uses the exact test instead of the normal approximation.")}>{tr("정확검정", "Exact")}</span> : r.approxUnreliable ? <span title={tr("전환이 적지만 셀 값이 정수가 아니라 정확검정을 쓸 수 없습니다. p가 낙관적일 수 있습니다.", "Low conversion counts, but non-integer cells rule out the exact test. This p may be optimistic.")}>{tr("근사 (주의)", "Approx. (caution)")}</span> : tr("근사", "Approx.") },
-                      { key: "ci", label: tr("95% CI (절대차)", "95% CI (abs. diff.)"), align: "right", fmt: (_, r) => r.isControl ? "—" : `[${(r.ciLow95 * 100).toFixed(2)}%, ${(r.ciHigh95 * 100).toFixed(2)}%]` },
+                      { key: "gap", label: tr("절대 차이", "Absolute difference"), align: "right", fmt: (_, r) => r.isControl ? "—" : gapLabel(r.rate - readoutData.sig.pA, tr) },
+                      { key: "liftRel", label: tr("대조군 대비 Lift", "Lift vs control"), align: "right", fmt: (_, r) => r.isControl || !readoutData.cNum ? "—" : (r.liftRel * 100).toFixed(2) + "%" },
+                      { key: "z", label: "z", align: "right", fmt: (_, r) => r.isControl || r.testMethod === "fisher" ? "—" : r.z.toFixed(3) },
+                      { key: "pValue", label: "Holm p-value", align: "right", fmt: (_, r) => r.isControl ? "—" : formatExperimentP(r.pValue) },
+                      { key: "testMethod", label: tr("검정", "Test"), align: "left", fmt: (_, r) => r.isControl ? "—" : testLabel(r, tr) },
+                      { key: "ci", label: tr("95% CI (절대차)", "95% CI (abs. diff.)"), align: "right", fmt: (_, r) => r.isControl ? "—" : `[${(r.ciLow95 * 100).toFixed(2)}${tr("%p", " pp")}, ${(r.ciHigh95 * 100).toFixed(2)}${tr("%p", " pp")}]` },
                       { key: "probBWins", label: "P(B>A)", align: "right", fmt: (_, r) => r.isControl ? "—" : isNaN(r.probBWins) ? "—" : (r.probBWins * 100).toFixed(1) + "%" },
                       { key: "sigv", label: tr("유의성", "Significance"), align: "left", fmt: (_, r) => r.isControl ? <span className="pill tier-3">{tr("대조군", "Control")}</span> : r.pValue < 0.01 ? <span className="pill tier-1">p &lt; 0.01</span> : r.pValue < 0.05 ? <span className="pill tier-2">p &lt; 0.05</span> : <span className="pill tier-3">{tr("비유의", "Not sig.")}</span> },
                     ]}

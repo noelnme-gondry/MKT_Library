@@ -17,6 +17,9 @@ if (process.env.PAYMENTS_DATABASE_URL && (!process.env.RAILWAY_ENVIRONMENT_NAME 
     if (rows[0].accounts) await client.query(await readFile(new URL("./account-recipes.sql", import.meta.url), "utf8"));
     if (rows[0].accounts) await client.query(await readFile(new URL("./account-boards.sql", import.meta.url), "utf8"));
     await client.query(await readFile(new URL("./source-survey-schema.sql", import.meta.url), "utf8"));
+    if (rows[0].accounts && process.env.QNA_OPERATOR_ID) {
+      await client.query(await readFile(new URL("./analysis-questions.sql", import.meta.url), "utf8"));
+    }
     await client.query("COMMIT");
     console.log("Payment period migration checked.");
   } catch {

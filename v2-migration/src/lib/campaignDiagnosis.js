@@ -187,7 +187,7 @@ function entity(name, rows, periods, targetCpa, comparable, grain) {
   };
 }
 
-function mixRate(previousRows, currentRows, enabled) {
+export function mixRate(previousRows, currentRows, enabled) {
   const base = {
     status: "insufficient",
     mix: null,

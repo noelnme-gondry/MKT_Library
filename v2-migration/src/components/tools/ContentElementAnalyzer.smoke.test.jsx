@@ -252,6 +252,9 @@ describe("ContentElementAnalyzer render smoke", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "▶ 분석하기" }));
 
+    const card = container.querySelector("#s-content-result .result-action-card");
+    expect(card.textContent).toContain("연관 계수");
+    expect(card.textContent).not.toContain("%p");
     fireEvent.click(document.querySelector(".decision-review-launch"));
     expect(screen.getByLabelText("무엇을 바꿀까요?").value).toMatch(/A\/B 테스트 초안.*나머지 요소.*고정/);
     expect(screen.getByLabelText("현재 기준값 (선택)").value).toBe("");

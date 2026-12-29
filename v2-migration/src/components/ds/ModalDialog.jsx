@@ -2,6 +2,19 @@
 import React, { useRef } from "react";
 import { Dialog } from "radix-ui";
 
+// Use inside the visible header with hasVisibleTitle. Radix links its id to
+// the dialog. Existing callers can keep a plain label or an external heading.
+export const ModalTitle = Dialog.Title;
+
+// Radix uses preventScroll for wraparound. Opt in only when the panel itself scrolls.
+function revealPanelFocus({ currentTarget: panel, target }) {
+  if (!panel.contains(target) || panel.scrollHeight <= panel.clientHeight) return;
+  const bounds = panel.getBoundingClientRect();
+  const control = target.getBoundingClientRect();
+  if (control.top < bounds.top) panel.scrollTop += control.top - bounds.top - 8;
+  else if (control.bottom > bounds.bottom) panel.scrollTop += control.bottom - bounds.bottom + 8;
+}
+
 // Shared dialog behavior comes from Radix: body portal, focus containment,
 // focus restoration, Escape handling, and scroll locking. Callers continue to
 // own the existing visual classes and styles.
@@ -9,6 +22,7 @@ export default function ModalDialog({
   open,
   onClose,
   ariaLabel = "Dialog",
+  hasVisibleTitle = false,
   ariaLabelledBy,
   ariaDescribedBy,
   initialFocusRef,
@@ -17,6 +31,7 @@ export default function ModalDialog({
   panelClassName = "",
   overlayStyle,
   panelStyle,
+  scrollFocusedControl = false,
   closeOnBackdrop = true,
   closeOnEscape = true,
   children,
@@ -39,8 +54,11 @@ export default function ModalDialog({
           <Dialog.Content
             className={panelClassName || undefined}
             style={panelStyle}
-            aria-label={ariaLabelledBy ? undefined : ariaLabel}
-            aria-labelledby={ariaLabelledBy || undefined}
+            onFocusCapture={scrollFocusedControl ? revealPanelFocus : undefined}
+            {...(hasVisibleTitle ? {} : {
+              "aria-label": ariaLabelledBy ? undefined : ariaLabel,
+              "aria-labelledby": ariaLabelledBy || undefined,
+            })}
             aria-describedby={ariaDescribedBy || undefined}
             onOpenAutoFocus={(event) => {
               previousFocusRef.current = document.activeElement;
@@ -63,7 +81,7 @@ export default function ModalDialog({
               if (!closeOnBackdrop) event.preventDefault();
             }}
           >
-            <Dialog.Title className="sr-only">{ariaLabel}</Dialog.Title>
+            {!hasVisibleTitle && <Dialog.Title className="sr-only">{ariaLabel}</Dialog.Title>}
             {children}
           </Dialog.Content>
         </Dialog.Overlay>

@@ -59,30 +59,24 @@ export const INCR_MATH = {
   },
 };
 
-export function parseHoldoutGroup(v) {
-  const s = String(v || "")
-    .trim()
-    .toLowerCase();
-  if (
-    s.includes("control") ||
-    s.includes("holdout") ||
-    s.includes("hold") ||
-    s === "0" ||
-    s.includes("off") ||
-    s.includes("대조") ||
-    s.includes("홀드")
-  )
-    return "control";
-  if (
-    s.includes("test") ||
-    s.includes("exposed") ||
-    s.includes("treat") ||
-    s === "1" ||
-    s.includes("on") ||
-    s.includes("노출")
-  )
-    return "test";
-  return null;
+// A role is assigned only by a whole label. A token inside "unexposed" or
+// "none" cannot establish how an experiment assigned a participant.
+const holdoutRoles = new Map([
+  ...["1", "on", "test", "treat", "treatment", "exposed", "exposed group", "test group", "treatment group",
+    "노출", "노출군", "노출 그룹", "광고 노출", "광고 노출군", "처리군", "실험군"].map(key => [key, "test"]),
+  ...["0", "off", "control", "holdout", "hold", "hold out", "control group", "holdout group",
+    "대조", "대조군", "대조 그룹", "통제군", "홀드", "홀드아웃", "홀드아웃군", "홀드아웃 그룹", "광고 차단군"].map(key => [key, "control"]),
+]);
+
+export function parseHoldoutGroup(value) {
+  const label = String(value ?? "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  return holdoutRoles.get(label) ?? null;
+}
+
+// Identify conflicts for the error message only. Never assign by token.
+export function conflictingHoldoutGroup(value) {
+  const roles = new Set(String(value ?? "").split(/[\s,;|/+_-]+/).map(parseHoldoutGroup));
+  return roles.has("test") && roles.has("control");
 }
 
 export const READOUT_CONFIG = {

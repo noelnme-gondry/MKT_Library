@@ -2,6 +2,7 @@
 // CsvGuide로 통일). TOOL_REQUIRED/OPTIONAL_FIELDS + canonical 컬럼 순서로 헤더만
 // 생성(자동매핑 안 깨지게, BOM+CRLF §7). 수학 아님 — 표시/입출력 헬퍼라 utils 아닌
 // component 층에 둠.
+import { creativeExampleCsv } from "@/lib/creativeDailyInput";
 import { TOOL_GROUP } from "@/store/useDataStore";
 import { TOOL_REQUIRED_FIELDS, TOOL_OPTIONAL_FIELDS } from "@/utils/csvConstants";
 
@@ -95,6 +96,9 @@ export function getToolTemplateFields(toolId) {
 // scope: "tool"(이 도구가 쓰는 컬럼만) | "unified"(효율패밀리 전체 컬럼)
 export function buildToolTemplateCsv(toolId, scope = "tool") {
   const fields = scope === "unified" ? CANON_FIELDS : getToolTemplateFields(toolId);
+  if (scope==="practice" && TOOL_GROUP[toolId]==="creative") {
+    return "\uFEFF"+creativeExampleCsv(fields).replaceAll("\n","\r\n")+"\r\n";
+  }
   const headers = [...new Set(fields.map(canonHeader))];
   return "﻿" + headers.join(",") + "\r\n";
 }

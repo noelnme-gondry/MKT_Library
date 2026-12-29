@@ -16,8 +16,14 @@ export function abHeadline({ srmMismatch = false, significant = false, liftRel =
       ? "Hold the decision: the groups were not split as planned, so the difference cannot be trusted."
       : "판단 보류: 그룹 배정 비율이 계획과 달라 차이를 믿을 수 없습니다.";
   }
-  const lift = `${Math.abs(liftRel * 100).toFixed(1)}%`;
   const merged = testArmCount > 1;
+  if (controlRate === 0) {
+    const gap = (testRate > 0 ? "+" : "") + testRate.toFixed(2) + (en ? " pp" : "%p");
+    return en
+      ? `Control 0.00% → ${merged ? testArmCount + " test variants combined" : "Test"} ${pct(testRate)} (${gap}). ${significant ? "Statistically significant difference" : "Inconclusive with this sample"}. Relative lift is undefined because Control converted at 0%.`
+      : `Control 0.00% → ${merged ? "Test " + testArmCount + "개 합산" : "Test"} ${pct(testRate)} (${gap}). ${significant ? "통계적으로 유의한 차이입니다." : "현재 표본으로는 판단을 보류합니다."} 기준 전환율이 0%라 상대 변화율은 계산할 수 없어요.`;
+  }
+  const lift = `${Math.abs(liftRel * 100).toFixed(1)}%`;
   const subjectKo = merged ? `Test ${testArmCount}개를 합친 전환율(${pct(testRate)})` : `Test 전환율(${pct(testRate)})`;
   if (!significant) {
     return en

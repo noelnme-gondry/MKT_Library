@@ -16,6 +16,7 @@ import { trackProductEvent } from "@/lib/analytics";
 import BlogInsightChart from "./BlogInsightChart";
 import { BlogSampleButton, useBlogCtaView, useBlogJourneyBusy } from "./BlogConversionEntry";
 import { blogConversionFor, blogExampleFormId } from "@/lib/blogConversion";
+import { practicePosition, rememberPractice, restorePractice } from "@/lib/blogPracticeReturn";
 import BlogExampleChart from "./BlogExampleChart";
 import { tutorialDuration } from "@/lib/videoTutorials";
 import { VideoHelpButton } from "@/components/VideoTutorialHelp";
@@ -62,6 +63,13 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
   // Storage-disabled and storage-unavailable sessions can still analyze in memory.
   const projectPreparing = useAppStore(state => state.projectSwitching || (state.decisionPersistenceEnabled && !state.projectsReady && !state.projectError));
   const inputDisabled = busy || projectPreparing;
+  const attemptedRestore = useRef(false);
+  useEffect(() => {
+    if (inputDisabled || attemptedRestore.current) return;
+    const cancel = restorePractice(slug, locale, blogExampleFormId(slug));
+    const frame = requestAnimationFrame(() => { attemptedRestore.current = true; });
+    return () => { cancelAnimationFrame(frame); cancel?.(); };
+  }, [slug, locale, inputDisabled]);
   const existing = useAppStore(state => state.csvGroups[groupForRoute(config.toolId)]);
   const needsReplace = Boolean(existing?.raw?.length && csv && existing.raw !== csv.raw);
   const custom = config.type !== "adapter" && config.type !== "funnel";
@@ -134,15 +142,19 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
     } catch { if (request === task.current) setError(message); }
     finally { if (request === task.current) setBusy(false); }
   };
-  const openDetail = (candidate = csv, confirmedTarget = replacementTarget, placement = "article_inline") => {
+  const openDetail = (candidate = csv, confirmedTarget = replacementTarget) => {
     const state = useAppStore.getState();
+    // Confirmation is a second click, but the return point and event placement
+    // still belong to the sample button that loaded this exact candidate.
+    const sample = !!candidate && candidate === pendingSample.current?.candidate;
+    const { placement = "article_inline", position = null } = sample ? pendingSample.current : {};
     if (candidate) {
       if (state.activeProjectId !== candidate.projectId || state.projectSwitching) { showError(en ? "The active project changed. Select the CSV again in this project." : "활성 프로젝트가 바뀌었습니다. 이 프로젝트에서 CSV를 다시 선택해 주세요."); return; }
       const currentRows = state.csvGroups[groupForRoute(config.toolId)]?.raw;
       if (currentRows?.length && confirmedTarget !== currentRows) { showError(en ? "Confirm replacing this tool's current dataset below." : "아래에서 상세 도구의 기존 데이터 교체를 확인해 주세요."); return; }
       state.setCurrentRouteId(config.toolId);
       state.setCsvData(candidate, candidate.projectId);
-      if (candidate === pendingSample.current) {
+      if (sample) {
         // Match the tool's explicit sample action. Its own validation still decides
         // whether to show an estimate or withhold it; real uploads retain their gate.
         state.setGroupAnalyzed(config.toolId);
@@ -150,7 +162,6 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
       }
       // The preview used every uploaded row; stale detail filters must not hide them.
       state.setDashboardFilter(useAppStore.getInitialState().dashboardFilter);
-      const sample = candidate === pendingSample.current;
       const comparison = sample ? practice?.comparison || example?.comparison : result?.manifest?.comparison;
       if (config.toolId === "5-21" && comparison) {
         state.handoffCsvToRoute(config.toolId, candidate, { markAnalyzed: sample, comparison: { ...comparison, source: "blog" } });
@@ -170,13 +181,14 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
       }
     }
     // 도착 화면(시안 E)이 출처를 한 줄로 말하도록 공개 글 식별자·제목·파일명만 남긴다.
-    state.setBlogArrival({ slug, title: postTitle, toolId: config.toolId, fileName: candidate?.fileName || null, source: candidate ? (candidate.importSource === "demo" ? "demo" : "csv") : "none" });
+    rememberPractice(slug, locale, position);
+    state.setBlogArrival({ slug, title: postTitle, toolId: config.toolId, fileName: candidate?.fileName || null, source: candidate ? (candidate.importSource === "demo" ? "demo" : "csv") : "none", ...(position && { practicePosition: position }) });
     trackProductEvent("blog_tool_cta_clicked", { ...eventParams, placement, source: candidate?.importSource === "demo" ? "demo" : "csv", state: candidate ? (candidate.importSource === "demo" ? "sample" : "file") : "empty" });
     setBusy(true);
     router.push(`${en ? "/en" : ""}${idToSlug[config.toolId]}`);
     return true;
   };
-  const openDemo = async (placement = "article_inline") => {
+  const openDemo = async (placement = "article_inline", position = null) => {
     if (inputDisabled) return;
     trackProductEvent("blog_example_started", { ...eventParams, placement, source: "demo" });
     let navigating = false;
@@ -191,10 +203,10 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
       // Preserve the registered fixture's planned window/cutoff and units.
       // These describe the sample; they do not confirm the user's causal design.
       const candidate = { ...sample.demo, raw: parsed.data, headers: parsed.meta.fields, mapping: practice.sampleToolId ? sample.demo.mapping : contract.mapping, fileName: sample.file, projectId, importSource: "demo" };
-      pendingSample.current = candidate;
+      pendingSample.current = { candidate, placement, position };
       setCsv(candidate);
       // Loading a sample never grants permission to replace existing project data.
-      navigating = openDetail(candidate, null, placement);
+      navigating = openDetail(candidate, null);
     } catch { if (request === task.current) { showError(en ? "The demo could not be loaded. Try again or choose a CSV." : "데모를 불러오지 못했습니다. 다시 시도하거나 CSV를 선택해 주세요."); trackProductEvent("blog_example_failed", { ...eventParams, placement, state: "load" }); } }
     finally { if (request === task.current && !navigating) setBusy(false); }
   };
@@ -217,7 +229,11 @@ function BlogCsvWorkbench({ config, slug, locale = "ko", practice = null, exampl
     {slug === "weekly-marketing-report-template" && <VideoHelpButton topic="decisions" locale={locale}>{en ? `Save and revisit · ${tutorialDuration("decisions")}-second guide` : `저장·재검토 ${tutorialDuration("decisions")}초 가이드`}</VideoHelpButton>}
     {custom && practice?.mode !== "detail" && !ex && <p>{en ? "This quick view shows totals or a ratio of sums. Choose additive counts or amounts with matching units and periods, not pre-calculated averages, CPA, LTV or retention rates. The full tool handles the model and its assumptions." : "이 빠른 뷰는 합계 또는 합계의 비율을 보여 줍니다. 같은 단위·기간의 합산 가능한 건수·금액을 선택하세요. 이미 계산된 평균·CPA·LTV·리텐션율은 합산하지 마세요. 모형과 적용 조건은 상세 도구에서 확인합니다."}</p>}
     <div className="blog-practice__actions">
-      {practice && <form id={blogExampleFormId(slug)} className="blog-sample-form" onSubmit={event => { event.preventDefault(); openDemo(event.nativeEvent.submitter?.dataset.placement || "article_inline"); }}>
+      {practice && <form id={blogExampleFormId(slug)} className="blog-sample-form" onSubmit={event => {
+        event.preventDefault();
+        const button = event.nativeEvent.submitter;
+        openDemo(button?.dataset.placement || "article_inline", practicePosition(button));
+      }}>
         <BlogSampleButton slug={slug} locale={locale} placement="article_inline" disabled={inputDisabled} />
       </form>}
       <label className="btn blog-example__upload">{ex ? (en ? "Use my CSV" : "내 CSV로 분석하기") : (en ? "Choose CSV" : "CSV 선택")}<input type="file" accept=".csv,text/csv" disabled={inputDisabled} onChange={upload} /></label>

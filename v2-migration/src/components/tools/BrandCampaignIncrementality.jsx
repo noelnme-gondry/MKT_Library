@@ -254,7 +254,7 @@ export default function BrandCampaignIncrementality({ locale = "ko" }) {
       return;
     }
     setError("");
-    trackProductEventOnce("analysis_started", analysisResultEventKey("5-24", "brand_incrementality", currentSignature, "", locale), {
+    trackProductEventOnce("analysis_started", analysisResultEventKey("5-24", "brand_incrementality", currentSignature, "", locale, csvData), {
       tool_id: "5-24", source: "csv", row_count: csvData.raw?.length || 0, analysis_type: "brand_incrementality", locale,
     });
     setAnalysisSignature(currentSignature);

@@ -1,0 +1,54 @@
+.testHeading {
+  scroll-margin-top: 112px;
+}
+.evidence {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: var(--fs-sm);
+  white-space: normal;
+  text-align: left;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+}
+.links button,
+.evidence button {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  color: var(--text-primary);
+  font: 600 var(--fs-sm) var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  text-align: left;
+  border: none;
+  background: none;
+}
+.identity {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+td .identity {
+  display: block;
+  min-width: 145px;
+  max-width: 240px;
+}
+.selected .evidence {
+  width: min(225px, 46vw);
+}
+.selected:focus,
+.evidence:focus,
+.evidence button:focus-visible,
+.links button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}

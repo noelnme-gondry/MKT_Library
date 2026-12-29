@@ -148,6 +148,10 @@ describe("결론 문장 — 줄은 방향별, 줄 안은 끊기지 않는 덩어
     const none = allocationHeadline({ groups, change: null, metricLabel: "CPI", money });
     expect(none.tone).toBe("neutral");
     expect(none.lines.map((line) => line.kind)).toEqual(["down", "up"]);
-    expect(allocationHeadline({ groups: { down: [], up: [], moved: 0, added: 0 }, change: null, metricLabel: "CPI", money }).text).toBe("현 배분 유지 권고");
+    const unchanged = { groups: { down: [], up: [], moved: 0, added: 0 }, metricLabel: "CPI", money };
+    expect(allocationHeadline({ ...unchanged, change: null }).text).toBe("성과 비교 보류");
+    expect(allocationHeadline({ ...unchanged, change: null, locale: "en" }).text).toBe("Comparison on hold");
+    expect(allocationHeadline({ ...unchanged, change: 0 }).text).toBe("현 배분 유지 권고");
+    expect(allocationHeadline({ ...unchanged, change: 0, allFixed: true }).text).toBe("성과 비교 보류");
   });
 });

@@ -63,6 +63,23 @@ const RAIL_SPEND = rail("spend", "비용 상한", "Spend cap", "lte");
 const ORGANIC_GOAL = g(`${RERUN_GOAL_PREFIX}organic_conversions`, "오가닉 전환수", "Organic conversions", "up");
 const ORGANIC_USERS = g(`${RERUN_GOAL_PREFIX}organic_users`, "오가닉 사용자 수", "Organic users", "up");
 const RAIL_VOLUME = rail("conversions", "전환수 유지", "Hold conversions", "gte");
+export const HOLDOUT_GOALS = Object.freeze({
+  iroas: `${RERUN_GOAL_PREFIX}iroas`,
+  conversions: `${RERUN_GOAL_PREFIX}incremental_conversions`,
+});
+
+export function holdoutReviewPrompts(metric,locale) {
+  if (!metric) return {action:"",hypothesis:"",reviewQuestion:""};
+  return locale==="en" ? {
+    action: `Run a limited randomized holdout with the same audience to revalidate the direction of ${metric}`,
+    hypothesis: `The follow-up randomized holdout will exceed the current baseline for ${metric}.`,
+    reviewQuestion: `After checking pre-period balance, did the new holdout exceed the baseline for ${metric}?`,
+  } : {
+    action: `같은 대상에서 무작위 홀드아웃을 제한적으로 반복해 ${metric} 방향을 재검증한다`,
+    hypothesis: `후속 무작위 홀드아웃에서 ${metric} 측정값이 현재 기준값을 넘을 것이다`,
+    reviewQuestion: `후속 홀드아웃에서 사전 균형을 확인한 뒤 ${metric} 값이 기준값보다 높았나요?`,
+  };
+}
 
 /**
  * 도구 id → 목표·가드레일 후보.
@@ -173,6 +190,8 @@ export const TOOL_DECISION_GOALS = Object.freeze({
   "5-23": {
     goals: [
       g(`${RERUN_GOAL_PREFIX}incremental_lift`, "순증분 (incremental lift)", "Incremental lift", "up"),
+      g(HOLDOUT_GOALS.iroas, "iROAS (배)", "iROAS (×)", "up"),
+      g(HOLDOUT_GOALS.conversions, "증분 전환 (건)", "Incremental conversions (count)", "up"),
       g("cpa", "CPA", "CPA", "down"),
     ],
     guardrails: [RAIL_SPEND, RAIL_VOLUME],

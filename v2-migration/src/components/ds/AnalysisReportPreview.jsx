@@ -6,6 +6,34 @@ import { trackProductEvent } from "@/lib/analytics";
 import ModalDialog from "./ModalDialog";
 import { reviewScopeRows } from "@/lib/reviewEvidence";
 import { isDemoData } from "@/lib/dataOrigin";
+import { formatExperimentP } from "@/lib/experimentReadout";
+
+// Use the same per-arm output as the workbook. Names stay in the local report,
+// outside the shared headline, analytics and project summary.
+function ExperimentArms({ tables, en }) {
+  const rows = tables?.find(table => table.name === "AB_ARM_OUTPUT")?.rows;
+  if (!rows || rows.length < 4) return null;
+  const [header, ...arms] = rows;
+  const column = key => header.indexOf(key);
+  const rate = column("conversion_rate_engine");
+  const gap = column("absolute_difference_pp");
+  const p = column("holm_p_engine");
+  if (Math.min(rate, gap, p) < 0) return null;
+  return <section>
+    <h3>{en ? "Observed rates by arm" : "그룹별 관측 전환율"}</h3>
+    <p>{en ? "The combined rate can hide opposite directions. Check each difference against Control and its Holm-adjusted p-value." : "합산하면 서로 반대인 변화가 가려질 수 있어요. 대조군과의 차이와 Holm 보정 p값을 함께 확인하세요."}</p>
+    <dl className="analysis-report-preview__metrics">
+      {arms.map(row => <div key={row[column("arm")]}>
+        <dt style={{ overflowWrap: "anywhere" }}>{row[column("arm")]}</dt>
+        <dd><strong>{(row[rate] * 100).toFixed(2)}%</strong>
+          <p>{row[column("is_control")] ? (en ? "Control" : "대조군") : <>
+            {row[gap] > 0 ? "+" : ""}{row[gap].toFixed(2)}{en ? " pp" : "%p"} · Holm {formatExperimentP(row[p], true)}
+          </>}</p>
+        </dd>
+      </div>)}
+    </dl>
+  </section>;
+}
 
 // Render the same payload used by Word/XLSX. Never send it to analytics/storage.
 // React text nodes escape user-provided names and conclusions.
@@ -18,11 +46,12 @@ export default function AnalysisReportPreview({ payload, locale = "ko", onClose,
     try { await navigator.clipboard.writeText(renderAnalysisBrief(payload)); setCopyState(en ? "Brief copied." : "검토 브리프를 복사했습니다."); trackProductEvent("report_brief_copied", { tool_id: payload.toolId, locale, source: "report_preview" }); }
     catch { setCopyState(en ? "Could not copy. Check clipboard permission and retry." : "복사하지 못했습니다. 클립보드 권한을 확인하고 다시 시도해 주세요."); }
   };
-  return <ModalDialog open onClose={onClose} returnFocusRef={returnFocusRef} ariaLabel={en ? "Your report preview" : "내 보고서 미리보기"} overlayClassName="review-save-overlay" panelClassName="analysis-report-preview">
+  return <ModalDialog open scrollFocusedControl onClose={onClose} returnFocusRef={returnFocusRef} ariaLabel={en ? "Your report preview" : "내 보고서 미리보기"} overlayClassName="review-save-overlay" panelClassName="analysis-report-preview">
     <header><div><span>{en ? "Report summary" : "보고서 요약"}</span><h2>{payload.toolTitle}</h2></div><button className="btn" onClick={onClose}>{en ? "Close" : "닫기"}</button></header>
     {isDemoData(payload.source) && <p>{en ? "Sample data — this is not your business performance." : "샘플 데이터로 만든 결과입니다. 실제 운영 성과가 아닙니다."}</p>}
     <p className="analysis-report-preview__note">{en ? "From your current analysis. This preview includes the summary and limitations; full tables, charts and workbook formulas are in the paid downloads. Your data stays in this browser." : "현재 분석 결과로 만든 미리보기입니다. 결론과 한계를 먼저 확인하세요. 전체 표·차트·워크북 수식은 구매 후 다운로드에 포함되며, 데이터는 이 브라우저에만 남습니다."}</p>
     <section><h3>{en ? "Conclusion" : "핵심 결론"}</h3><p className="analysis-report-preview__headline">{summary.headline}</p></section>
+    {payload.toolId === "5-4" && <ExperimentArms tables={payload.calculationTables} en={en} />}
     {summary.stats.length > 0 && <dl className="analysis-report-preview__metrics">{summary.stats.map((stat, index) => <div key={index}><dt>{stat.label}</dt><dd><strong>{stat.value}</strong>{stat.detail && <p>{stat.detail}</p>}</dd></div>)}</dl>}
     <section><h3>{en ? "Scope" : "분석 범위"}</h3><dl className="analysis-report-preview__scope">
       {reviewScopeRows(payload.scope, locale).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

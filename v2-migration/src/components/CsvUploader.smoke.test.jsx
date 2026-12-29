@@ -240,6 +240,25 @@ describe("CsvUploader render smoke", () => {
     expect(semanticConfirmed).toHaveBeenCalledTimes(1);
   });
 
+  it("does not confirm the previous mapping during replacement and restores it on rejection", async () => {
+    seedWithData();
+    let parser;
+    Papa.parse.mockImplementationOnce((_file, options) => { parser = options; });
+    window.gtag = vi.fn();
+    const { container } = render(<CsvUploader toolId="5-2" validateImport={() => null} />);
+    const run = () => container.querySelector(".csv-analysis-action");
+    fireEvent.change(container.querySelector('input[type="file"]'), {
+      target: { files: [new File(["invalid"], "x.csv", { type: "text/csv" })] },
+    });
+    await waitFor(() => expect(parser).toBeTruthy());
+    expect(run().disabled).toBe(true);
+    fireEvent.click(run());
+    await act(async () => parser.complete({ data: [] }));
+    expect(run().disabled).toBe(false);
+    expect(useAppStore.getState().csvData.raw).toHaveLength(20);
+    expect(window.gtag.mock.calls.some(([, event]) => ["mapping_confirmed", "analysis_started"].includes(event))).toBe(false);
+  });
+
   it("tracks one typed analysis start for repeated confirmation of the same input", () => {
     seedWithData();
     window.gtag = vi.fn();

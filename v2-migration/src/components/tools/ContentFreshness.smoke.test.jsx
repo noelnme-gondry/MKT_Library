@@ -27,7 +27,7 @@ function seedNoData() {
 // (hook_type, format) with >=30 clean rows so the WLS decompose branch runs.
 // mapping = { origHeader: standardKey } — the engine contract.
 function seedWithData() {
-  const headers = ["Date", "Channel", "CreativeID", "Hook", "Format", "Impr", "Clicks", "Inst"];
+  const headers = ["Date", "Channel", "CreativeID", "Hook", "Format", "Impr", "Clicks", "Inst", "Spend"];
   const mapping = {
     Date: "date",
     Channel: "channel",
@@ -37,6 +37,7 @@ function seedWithData() {
     Impr: "impressions",
     Clicks: "clicks",
     Inst: "installs",
+    Spend: "spend",
   };
   const raw = [];
   const creatives = [
@@ -64,6 +65,7 @@ function seedWithData() {
         Impr: impressions,
         Clicks: clicks,
         Inst: installs,
+        Spend: 10000,
       });
     });
   }
@@ -83,6 +85,19 @@ describe("ContentFreshness (9-6 소재 분석) render smoke", () => {
     // 데모 자동로드를 없앴으므로 no-data는 업로드/데이터 준비 화면이 정상이다.
     expect(() => render(<ContentFreshness />)).not.toThrow();
     expect(screen.queryByRole("region", { name: "데이터 준비" })).toBeTruthy();
+  });
+
+  it("keeps an incomplete stored CSV in mapping when spend is missing", () => {
+    seedWithData();
+    const previous = useAppStore.getState().csvData;
+    const mapping = {...previous.mapping};
+    delete mapping.Spend;
+    const slice = {...previous, mapping};
+    useAppStore.setState({csvData:slice,csvGroups:{...useAppStore.getState().csvGroups, creative:slice}});
+    useAppStore.getState().setGroupAnalyzed("9-6");
+    const {container} = render(<ContentFreshness />);
+    expect(container.querySelector(".required-banner").textContent).toContain("spend");
+    expect(container.querySelector(".result-action-card")).toBeNull();
   });
 
   it("mounts without throwing with a valid seeded creative CSV", () => {

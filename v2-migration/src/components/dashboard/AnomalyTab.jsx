@@ -286,36 +286,28 @@ export default function AnomalyTab({ domain = "performance", locale = "ko" } = {
           options={metricOpts.map(([k, l]) => ({ value: k, label: l }))}
         />
 
-        <div className="ab-pillgroup">
-          <span className="ab-pillgroup-label">{tr("민감도(z)", "Sensitivity (z)")}</span>
-          {[2, 2.5, 3].map(zz => (
-            <button key={zz} className={`ab-pill ${zThresh === zz ? "active" : ""}`} onClick={() => setZThresh(zz)}>
-              {zz}σ
-            </button>
-          ))}
-          <span className="ab-pillgroup-label" style={{ marginLeft: "8px" }}>{tr("기준 윈도우", "Baseline window")}</span>
-          {[7, 14, 28].map(w => (
-            <button key={w} className={`ab-pill ${win === w ? "active" : ""}`} onClick={() => setWin(w)}>
-              {tr(`${w}일`, `${w}d`)}
-            </button>
-          ))}
-          <span
-            className="ab-pillgroup-label"
-            style={{ marginLeft: "8px" }}
-            title={tr(
+        <PillGroup
+          label={tr("민감도(z)", "Sensitivity (z)")}
+          value={zThresh}
+          onChange={setZThresh}
+          options={[2, 2.5, 3].map(value => ({ value, label: value + "σ" }))}
+        />
+        <PillGroup
+          label={tr("기준 윈도우", "Baseline window")}
+          value={win}
+          onChange={setWin}
+          options={[7, 14, 28].map(value => ({ value, label: value + tr("일", "d") }))}
+        />
+        <PillGroup
+          label={tr("요일 보정", "Day-of-week adjustment")}
+          labelTitle={tr(
               "요일별 효과(주말 노출↑·평일 CTR↓ 등)를 기대값에 반영해, 요일 특성으로 인한 거짓 이상탐지를 줄입니다.",
               "Reflects day-of-week effects (e.g. higher weekend impressions, lower weekday CTR) in the expected value, reducing false anomalies caused by weekly patterns."
-            )}
-          >
-            {tr("요일 보정", "Day-of-week adjustment")}
-          </span>
-          <button className={`ab-pill ${!dowAdjust ? "active" : ""}`} onClick={() => setDowAdjust(false)}>
-            OFF
-          </button>
-          <button className={`ab-pill ${dowAdjust ? "active" : ""}`} onClick={() => setDowAdjust(true)}>
-            ON
-          </button>
-        </div>
+          )}
+          value={dowAdjust}
+          onChange={setDowAdjust}
+          options={[{ value: false, label: "OFF" }, { value: true, label: "ON" }]}
+        />
 
         </div>
         <div className="alloc-card" style={{ margin: "10px 0" }}>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { TOOL_GROUP } from "@/lib/toolGroups";
 import { trackProductEvent } from "@/lib/analytics";
 import {
   downloadTemplateCsv,
@@ -42,7 +43,7 @@ export default function ToolTemplateAction({
   const visibleFields = fields.slice(0, compact ? 4 : 7);
 
   const download = () => {
-    downloadTemplateCsv(toolId);
+    downloadTemplateCsv(toolId, TOOL_GROUP[toolId]==="creative" ? "practice" : "tool");
     trackProductEvent("mapping_template_download", {
       tool_id: toolId,
       source,
@@ -56,7 +57,7 @@ export default function ToolTemplateAction({
       <div className="tool-template-action__copy">
         <span>{T.eyebrow}</span>
         <strong>{reason || T.title}</strong>
-        {!compact && <p>{T.deck}</p>}
+        {!compact && TOOL_GROUP[toolId]!=="creative" && <p>{T.deck}</p>}
         <small>
           {T.fields}: {visibleFields.join(" · ")}
           {fields.length > visibleFields.length ? ` +${fields.length - visibleFields.length}` : ""}

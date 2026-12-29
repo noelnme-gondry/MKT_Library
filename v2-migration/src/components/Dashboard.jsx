@@ -215,7 +215,7 @@ export default function Dashboard({ domain = "performance", locale = "ko" } = {}
     if (!showResults || !verdict) return;
     const analysisType = isContent ? "content_dashboard" : "dashboard";
     const resultState = verdict.insufficient ? "insufficient" : "ready";
-    const eventKey = analysisResultEventKey(toolId, analysisType, computeAnalyzeSig(csvData), workerKey, locale);
+    const eventKey = analysisResultEventKey(toolId, analysisType, computeAnalyzeSig(csvData), workerKey, locale, csvData);
     trackProductEventOnce("analysis_completed", eventKey, {
       tool_id: toolId,
       source: isDemo ? "demo" : csvData?.importSource || "csv",

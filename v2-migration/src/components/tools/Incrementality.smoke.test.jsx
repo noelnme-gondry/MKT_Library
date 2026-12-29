@@ -76,9 +76,10 @@ describe("Incrementality render smoke", () => {
     fireEvent.change(upload(), { target: { files: [new File(["private_group,secret_metric"], "confidential-holdout.csv", { type: "text/csv" })] } });
     await waitFor(() => expect(queued).toHaveLength(1));
     await act(async () => queued[0].options.complete({
-      data: [{ private_group: "classified", secret_metric: "777" }],
+      data: ["exposed", "holdout"].map(holdout_group => ({ date:"2026-12-10", holdout_group, numerator:"10",
+        denominator:"100", private_group: "classified", secret_metric: "777" })),
       errors: [],
-      meta: { fields: ["private_group", "secret_metric"] },
+      meta: { fields: ["date", "holdout_group", "numerator", "denominator", "private_group", "secret_metric"] },
     }));
 
     view.unmount();
@@ -94,7 +95,7 @@ describe("Incrementality render smoke", () => {
     }));
 
     const eventCalls = window.gtag.mock.calls.filter(([kind]) => kind === "event");
-    expect(eventCalls).toContainEqual(["event", "data_import_success", expect.objectContaining({ tool_id: "5-23", interaction_source: "csv", row_count: 1, column_count: 2 })]);
+    expect(eventCalls).toContainEqual(["event", "data_import_success", expect.objectContaining({ tool_id: "5-23", interaction_source: "csv", row_count: 2, column_count: 6 })]);
     expect(eventCalls).toContainEqual(["event", "data_import_failed", expect.objectContaining({ tool_id: "5-23", state: "parse_error" })]);
     expect(JSON.stringify(eventCalls)).not.toMatch(/confidential-holdout|private_group|classified|secret_metric|777/);
     delete window.gtag;
@@ -170,6 +171,35 @@ describe("Incrementality render smoke", () => {
     expect(JSON.stringify(saved)).not.toContain("demo_incr_suppression.csv");
   });
 
+  it.each([
+    ["100,000","200000","1.00×"],["100000","200100","1.0005×"],["100000","199900","0.9995×"],
+    ["100000","0","0.00×"],["1,00,00","200000","200"],["100000","","200"],
+  ])("keeps the weekly baseline consistent with holdout spend %s and revenue %s", (spend,revenue_d7,expected) => {
+    const raw = ["09","10","11"].flatMap(day => ["exposed","holdout"].map(holdout_group=>({
+      date:"2026-12-"+day,holdout_group,denominator:"1000",
+      numerator:day==="09" || holdout_group==="holdout" ? "100" : "200",spend,revenue_d7,
+    })));
+    seed(asRealResult({raw,headers:Object.keys(raw[0]),mapping:{}}));
+    const {container}=render(<Incrementality />);
+    const selects=container.querySelectorAll("select.map-select");
+    fireEvent.change(selects[0],{target:{value:"2026-12-10"}});
+    fireEvent.change(selects[1],{target:{value:"2026-12-11"}});
+    expect(container.querySelector(".decision-review-launch")).toBeNull();
+    declareDesign();
+    fireEvent.click(container.querySelector(".decision-review-launch"));
+    expect(screen.getByLabelText("현재 기준값 (선택)").value).toBe(expected);
+    const goal=screen.getByLabelText("목표 (성공의 정의)");
+    expect(goal.value).toBe(expected==="200" ? "rerun:incremental_conversions" : "rerun:iroas");
+    expect(screen.getByLabelText("검토일에 답할 질문").value).toContain(expected==="200" ? "증분 전환 (건)" : "iROAS (배)");
+    expect(screen.queryByText(/실제값 후보를 만듭니다/)).toBeNull();
+    expect(screen.getByLabelText("무엇을 바꿀까요?").value).toContain(expected==="200" ? "증분 전환" : "iROAS");
+    fireEvent.change(goal,{target:{value:"cpa"}});
+    expect(screen.getByLabelText("현재 기준값 (선택)").value).toBe("");
+    expect(screen.getByLabelText("검토일에 답할 질문").value).toBe("");
+    fireEvent.change(goal,{target:{value:expected==="200" ? "rerun:incremental_conversions" : "rerun:iroas"}});
+    expect(screen.getByLabelText("현재 기준값 (선택)").value).toBe(expected);
+  });
+
   it("shows a demo result without offering to save a review promise", () => {
     seed(buildIncrSuppressionDemo());
     const view = render(<Incrementality />);
@@ -233,7 +263,8 @@ describe("Incrementality render smoke", () => {
     // transition before testing the separate dialog's focus restoration.
     await act(async () => new Promise(resolve => requestAnimationFrame(resolve)));
     const result = view.container.querySelector(".incr-prepost-result");
-    expect(within(result).getAllByText(en ? "Pre avg (daily)" : "전환 전 평균(일)")).toHaveLength(1);
+    expect(within(result).getAllByText(en ? "Treatment change / day" : "처리군 변화 / 일")).toHaveLength(1);
+    expect(within(result).getAllByText(en ? "Control change / day" : "대조군 변화 / 일")).toHaveLength(1);
     expect(result.querySelectorAll(".result-action-card__stats")).toHaveLength(1);
     expect(result.querySelector(".alloc-card")).toBeNull();
     expect(within(result).getByLabelText(en ? "Estimated change interval" : "변화 추정 범위").textContent).not.toContain(en ? "Not estimable" : "추정 불가");
@@ -400,6 +431,31 @@ describe("Incrementality render smoke", () => {
     expect(view.container.querySelector("#incr-prepost-chart")).toBeNull();
   });
 
+  it.each(["on","off"])("does not guess group IDs, carries daily DiD into the weekly action (%s)",direction=>{
+    const raw=Array.from({length:24},(_,i)=>["0","1"].map((group,k)=>({
+      date:"2026-12-"+String(i+1).padStart(2,"0"),group,conversions:100+i%3+(i>=12?(k?20:-20):0),
+    }))).flat();
+    seed({raw,headers:Object.keys(raw[0]),mapping:{},fileName:"test.csv"});
+    const {container}=render(<Incrementality initialMethod={direction} locale="en" />);
+    const fields=container.querySelectorAll(".incr-prepost-setup select");
+    expect(Array.from(fields).map(x=>x.value)).toEqual(["conversions","","group","",""]);
+    fireEvent.change(fields[1],{target:{value:"2026-12-13"}});
+    fireEvent.change(fields[3],{target:{value:"0"}});
+    expect(container.querySelector(".result-action-card")).toBeNull();
+    fireEvent.change(fields[4],{target:{value:"1"}});
+    const result=container.querySelector(".result-action-card__headline");
+    expect(result.textContent).toMatch(/\+20.0 in treatment and -20.0 in control.*\+40.0 per day/);
+    declareDesign("en");
+    expect(result.textContent).toContain("does not establish causation");
+    fireEvent.click(container.querySelector(".decision-review-launch"));
+    expect(screen.getByLabelText("What will change?").value).toContain("+40.0 per day");
+    fireEvent.click(screen.getByRole("button", { name: "Create it" }));
+    confirmReviewSave();
+    const saved=useAppStore.getState().decisionRecords.at(-1);
+    expect(saved.conclusion).toMatch(/\+20.0 in treatment and -20.0 in control.*\+40.0 per day.*not a confirmed causal effect/);
+    expect(saved.reviewQuestion).toContain("+40.0 per day");
+  });
+
   it("reports invalid selected dates and metrics instead of silently skipping them", () => {
     const base = buildIncrPrepostDemo("on");
     seed({
@@ -431,5 +487,27 @@ describe("Incrementality render smoke", () => {
     render(<Incrementality />);
     expect(screen.getByText("증분을 계산할 수 없는 행이 있습니다")).toBeTruthy();
     expect(screen.queryByText(/결론 — 홀드아웃 대비 추정 차이/)).toBeNull();
+  });
+
+  it.each(["ko","en"])("holds disjoint, incomplete and incomplete pre-period comparisons (%s)", locale=>{
+    const raw = [[10,"exposed"],[11,"holdout"],[12,"holdout"],[12,"exposed"]].map(([d,holdout_group])=>({
+      date:"2026-12-"+d,holdout_group,numerator:holdout_group==="exposed"?200:100,denominator:1000,spend:100000,revenue_d7:500000,
+    }));
+    seed({raw,headers:Object.keys(raw[0]),mapping:{},fileName:"test.csv"});
+    const { container }=render(<Incrementality locale={locale} />);
+    const select = (index,d) => fireEvent.change(container.querySelectorAll("select.map-select")[index],{target:{value:"2026-12-"+d}});
+    select(0,10);
+    for(const end of [11,12]){
+      select(1,end);
+      const message = container.querySelector("#s-incr-result [role=alert]").textContent;
+      expect(message).toContain("2026-12-10 (holdout)");
+      expect(message).toContain("2026-12-11 (exposed)");
+      expect(container.querySelector(".result-action-card, .decision-review-launch, #incr-suppression-chart")).toBeNull();
+    }
+    select(0,12);
+    declareDesign(locale);
+    expect(container.querySelector(".result-action-card__headline").textContent).toMatch(/사전 균형|Pre-period/);
+    expect(container.querySelector(".result-action-card__stats").textContent).toContain("%p");
+    expect(container.querySelector(".decision-review-launch")).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import ModalDialog from "@/components/ds/ModalDialog";
+import ModalDialog, { ModalTitle } from "@/components/ds/ModalDialog";
 
 /**
  * 사용자가 선언하는 비교·설계 조건 — 한 줄 요약 + `확인하기` 창(product-ssot §1.1c 4단계).
@@ -16,7 +16,7 @@ const COPY = {
   en: { answer: "Answer", edit: "Edit answers", close: "Close", count: (answered, total) => `${answered} of ${total} answered` },
 };
 
-export default function DeclaredConditions({ id, title, intro, status, note, ready = false, answered = 0, total = 0, locale = "ko", className = "", children }) {
+export default function DeclaredConditions({ id, title, intro, status, note, reviewLabel, ready = false, answered = 0, total = 0, locale = "ko", className = "", children }) {
   const T = COPY[locale === "en" ? "en" : "ko"];
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
@@ -27,15 +27,15 @@ export default function DeclaredConditions({ id, title, intro, status, note, rea
         <span className="declared-conditions__count">{T.count(answered, total)}</span>
         <span role="status" className="declared-conditions__status">{status}</span>
       </p>
-      <button type="button" className="btn secondary declared-conditions__open" ref={trigger} onClick={() => setOpen(true)}>{answered ? T.edit : T.answer}</button>
-      <ModalDialog open={open} onClose={() => setOpen(false)} returnFocusRef={trigger} ariaLabel={title} overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel declared-conditions-dialog">
+      <button type="button" className="btn secondary declared-conditions__open" ref={trigger} onClick={() => setOpen(true)}>{reviewLabel || (answered ? T.edit : T.answer)}</button>
+      <ModalDialog open={open} onClose={() => setOpen(false)} returnFocusRef={trigger} hasVisibleTitle overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel declared-conditions-dialog">
         <header className="tool-reference-panel__head">
-          <h2>{title}</h2>
+          <ModalTitle>{title}</ModalTitle>
           <button type="button" className="btn ghost" onClick={() => setOpen(false)}>{T.close}</button>
         </header>
         {intro && <p className="declared-conditions-dialog__intro">{intro}</p>}
         <div className="declared-conditions-dialog__fields analysis-design-check">{children}</div>
-        <p className="declared-conditions-dialog__status">{note || status}</p>
+        <div className="declared-conditions-dialog__status" role="status">{note || status}</div>
       </ModalDialog>
     </section>
   );

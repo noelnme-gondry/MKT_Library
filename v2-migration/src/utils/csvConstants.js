@@ -1221,6 +1221,7 @@ export const STANDARD_FIELDS = {
               },
             };
 
+const creativeDailyFields = ["creative_id", "date", "channel", "impressions", "clicks", "installs", "spend"];
 export const TOOL_REQUIRED_FIELDS = {
               ...advancedMap((tool) => tool.required),
               "5-30": Object.entries(MULTITOUCH_FIELDS).filter(([, field]) => field.required).map(([key]) => key),
@@ -1232,7 +1233,7 @@ export const TOOL_REQUIRED_FIELDS = {
               "5-4": [
                 "numerator",
                 "denominator",
-                { oneOf: ["is_control", "arm_id"] },
+                "is_control",
               ],
               "5-31": ["date", "cost", { oneOf: ["campaign_id", "campaign_name", "channel"] }, { oneOf: ["installs", "actions"] }],
               "5-2": ["date", "cost", { oneOf: ["installs", "actions"] }],
@@ -1249,15 +1250,7 @@ export const TOOL_REQUIRED_FIELDS = {
                 { oneOf: ["installs", "actions"] },
               ],
               "5-5": ["date", "paid_regs", "organic_regs"],
-              "5-6": [
-                "creative_id",
-                "date",
-                "channel",
-                "impressions",
-                "clicks",
-                "installs",
-                "spend",
-              ],
+              "5-6": creativeDailyFields,
               "5-7": [
                 "experiment_id",
                 "arm_id",
@@ -1364,15 +1357,7 @@ export const TOOL_REQUIRED_FIELDS = {
               // 9-6 콘텐츠 신선도 진단 — 5-6과 동일 엔진(creativeMath). 콘텐츠=creative_id·
               // 배포채널=channel·전환=installs·제작배포비=spend. 필드명은 엔진 계약이라
               // 5-6과 동일, 화면 라벨만 콘텐츠 도메인(콘텐츠/신선도/발행).
-              "9-6": [
-                "creative_id",
-                "date",
-                "channel",
-                "impressions",
-                "clicks",
-                "installs",
-                "spend",
-              ],
+              "9-6": creativeDailyFields,
               // 9-7 콘텐츠 운영 대시보드 — 5-2와 동일 엔진(dashboardAggregator).
               // 트래픽 중심: 방문=installs, 구독=actions, 비용=cost. 매출·결제·리텐션은
               // 콘텐츠 데이터에 없어 필수/옵션 어디에도 두지 않음(§정직성).
@@ -1448,7 +1433,6 @@ export const TOOL_OPTIONAL_FIELDS = {
                 { key: "cac", unlocks: "관측기간 반복 가치와 개체 획득·유지비 함께 확인" },
               ],
               "5-4": [
-                { key: "is_control", unlocks: "대조군(Control) vs Test 판정" },
                 { key: "arm_id", unlocks: "다변형 대량검정 (Variant A/B/C…)" },
                 { key: "date", unlocks: "기간 표기 (선택)" },
               ],

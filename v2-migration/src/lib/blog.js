@@ -5,7 +5,7 @@
 import fs from "fs";
 import path from "path";
 import matter from "./frontmatter";
-import { articleMarkdown } from "./articleMarkdown";
+import { articleMarkdownFor } from "./articleMarkdown";
 import { localizedHref } from "@/lib/localizedHref";
 import { primaryToolForContent, relatedGlossaryForPost } from "@/lib/contentToolRegistry";
 import { getBlogSeo } from "@/lib/blogSeo";
@@ -67,7 +67,7 @@ function parseFile(fileName, locale) {
   const slug = data.slug || fileName.replace(/\.md$/, "");
   const seo = getBlogSeo(locale, slug, data);
   const editorial = getBlogEditorial(locale, slug, data);
-  const html = wrapArticleTables(normalizeArticleHeadings(localizeInternalLinks(articleMarkdown.parse(content || ""), locale))
+  const html = wrapArticleTables(normalizeArticleHeadings(localizeInternalLinks(articleMarkdownFor(locale).parse(content || ""), locale))
     .replace(/<pre>/g, `<pre tabindex="0" role="region" aria-label="${locale === "en" ? "Formula or code" : "수식 또는 코드"}">`), locale);
   return {
     slug,

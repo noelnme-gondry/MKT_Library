@@ -12,16 +12,18 @@ import Link from "next/link";
 import { useAppStore } from "@/store/useDataStore";
 import { CREATIVE_FATIGUE, CREATIVE_STATS } from "@/utils/creativeMath";
 import { CREATIVE_CONFIG } from "@/utils/creativeConfig";
-import { qualifyCreativeFatigue } from "@/utils/creativeFatigueQuality";
+import { qualifyCreativeAlerts, qualifyCreativeFatigue } from "@/utils/creativeFatigueQuality";
 import { twoWayAnova } from "@/utils/factorialAnovaMath";
 import { resolveCreativeCopy } from "@/utils/contentDomain";
-import { getMappedRows } from "@/utils/dashboardAggregator";
+import { reviewCreativeDaily } from "@/lib/creativeDailyInput";
+import { rememberCreative, returningAnalysis } from "@/lib/incrementalityReturn";
 import { CHART_THEME } from "@/utils/chartUtils";
 import CsvUploader from "@/components/CsvUploader";
 import ResultActionCard from "@/components/ds/ResultActionCard";
+import nav from "./CreativeReview.module.css";
 import { ToolCoreFigure } from "@/components/assistant/ResultCharts";
-import { creativeStatusFigure } from "@/lib/assistant/coreFigures";
-import AnalysisDetails from "@/components/ds/AnalysisDetails";
+import { creativeStatusFigure, creativeBuckets } from "@/lib/assistant/coreFigures";
+import { analysisBasisIssues } from "@/components/data-import/AnalysisBasisBar";
 import DownloadHub from "@/components/ds/DownloadHub";
 import ToolTemplateAction from "@/components/ds/ToolTemplateAction";
 import { buildResultManifest } from "@/lib/analysis-results/resultManifest";
@@ -461,6 +463,15 @@ function fmtPctDay(v, locale = "ko") {
     : (v >= 0 ? "+" : "") + (v * 100).toFixed(2) + (locale === "en" ? "%/day" : "%/일");
 }
 
+function focusCreativeItem(id) {
+  window.requestAnimationFrame(() => {
+    const item = document.getElementById(id);
+    if (!item || item.closest("[hidden]")) return;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView?.({ block: id === "creative-test-list" ? "start" : "center", inline: "nearest", behavior: "instant" });
+  });
+}
+
 export default function CreativeAnalyzer({ domain = "performance", locale = "ko" } = {}) {
   // CREATIVE_COPY[domain]은 모듈 상수라 매 렌더 동일 참조. performance=기존 문자열
   // 그대로(byte-동일), content=콘텐츠 도메인 라벨. 엔진·CSV 필드명은 불변(§12.21).
@@ -512,7 +523,31 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
 
   const hasRawData = csvData?.raw?.length > 0;
   const analyzed = useAppStore((state) => state.isGroupAnalyzed(C.uploaderToolId));
-  const hasData = hasRawData && analyzed;
+  const checked = useMemo(() => hasRawData ? reviewCreativeDaily(csvData, locale) : null, [csvData, hasRawData, locale]);
+  const hasData = analyzed && Boolean(checked?.rows);
+  const validateImport = data => {
+    const review = reviewCreativeDaily(data, locale);
+    if (!hasData && review.missing) return null;
+    if (!review.error) return {demo:review.demo};
+    return (hasData ? tr("새 파일은 적용하지 않았습니다. 기존 결과를 유지합니다. ", "New file rejected. Previous results are unchanged. ") : "") + review.error;
+  };
+  const uploader = <CsvUploader toolId={C.uploaderToolId} analyticsToolId="9-6" locale={locale}
+    validateImport={validateImport} mappedInputError={checked?.error} />;
+  const project = useAppStore(state => state.activeProjectId);
+  const source = useAppStore(state => state.csvGroups.creative?.raw);
+  const [returnVisit] = useState(() => returningAnalysis(source, project, locale, "9-6"));
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!hasData || restored.current || !returnVisit || returnVisit !== returningAnalysis(csvData.raw, project, locale, "9-6")) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.querySelector("#tab-creative [data-project-return]");
+      if (!target) return;
+      restored.current = true;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center",behavior:"instant"});
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hasData, csvData, project, locale, returnVisit]);
 
   // 매핑된 표준 필드 키 감지 (§8: 없는 컬럼은 하위 분석 숨김, crash X)
   const mappedKeys = useMemo(
@@ -531,34 +566,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
   // === REAL 엔진 파이프라인 (index.html buildCreativeCache 이식) ===
   const analysis = useMemo(() => {
     if (!hasData) return null;
-    const rows = getMappedRows(csvData);
-    const validation = { errors: [], droppedRows: 0 };
-    const cleanRows = [];
-    for (const r of rows) {
-      if (!r.creative_id || !r.date) {
-        validation.droppedRows++;
-        continue;
-      }
-      const imp = Number(r.impressions) || 0;
-      const clk = Number(r.clicks) || 0;
-      if (imp < 0 || clk < 0) {
-        validation.errors.push(
-          tr(
-            `음수 값: creative_id=${r.creative_id} date=${r.date}`,
-            `Negative value: creative_id=${r.creative_id} date=${r.date}`,
-          ),
-        );
-        validation.droppedRows++;
-        continue;
-      }
-      if (clk > imp) {
-        validation.errors.push(
-          `clicks > impressions: ${r.creative_id} ${r.date} (${clk}/${imp})`,
-        );
-      }
-      cleanRows.push(r);
-    }
-
+    const cleanRows = checked.rows;
     const metrics = CREATIVE_STATS.deriveMetrics(cleanRows);
 
     // 소재 속성 컬럼 자동 감지
@@ -585,10 +593,9 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     }
 
     const fatigue = qualifyCreativeFatigue(CREATIVE_STATS.fatigueDetect(cleanRows, "ctr", CREATIVE_CONFIG), metrics, CREATIVE_CONFIG.minImpressions);
-    const fatigueAlerts = CREATIVE_FATIGUE.buildAlerts(
-      cleanRows,
-      CREATIVE_CONFIG.fatigueAlert,
-    );
+    const fatigueAlerts = qualifyCreativeAlerts(CREATIVE_FATIGUE.buildAlerts(
+      cleanRows, CREATIVE_CONFIG.fatigueAlert,
+    ), fatigue);
     const fatigueRisk = CREATIVE_FATIGUE.buildRiskAnalysis(
       cleanRows,
       CREATIVE_CONFIG.fatigueRisk,
@@ -643,7 +650,6 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
 
     return {
       cleanRows,
-      validation,
       metrics,
       activeAttrs,
       decompose,
@@ -656,11 +662,11 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
       nextTest,
       snapshotHash,
     };
-  }, [csvData, hasData, locale, tr]);
+  }, [csvData, hasData, locale, checked]);
 
   // §7 Auto-Planner: weeklyVelocity(state)만 바뀌면 재계산 — 무거운 analysis는 재실행 X
   const autoPlan = useMemo(() => {
-    if (!analysis) return null;
+    if (!analysis?.fatigueAlerts.some(row => Number.isFinite(row.score))) return null;
     return CREATIVE_FATIGUE.buildPlan(
       analysis.fatigueAlerts,
       weeklyVelocity,
@@ -688,12 +694,8 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
         .slice(0, 5);
 
       if (fatigued.length) {
-        const byId = new Map();
-        for (const r of analysis.cleanRows) {
-          if (!r.creative_id || !r.date) continue;
-          if (!byId.has(r.creative_id)) byId.set(r.creative_id, []);
-          byId.get(r.creative_id).push(r);
-        }
+        // Use the same creative × date aggregation as fatigueDetect for multi-channel rows.
+        const byId = CREATIVE_FATIGUE.mergeCreativeDaily(analysis.cleanRows);
         const W = CREATIVE_CONFIG.fatigue.decayWindow;
         // CHART_THEME.colors는 getCssVar 기반 getter라 테마 전환 시
         // refreshMountedChartThemes가 갱신한다. 하드코딩 배열은 다크 톤에 고정됐다(감사 P1-14).
@@ -701,9 +703,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
         const datasets = [];
         const allDateSet = new Set();
         fatigued.forEach((f, idx) => {
-          const series = (byId.get(f.creative_id) || [])
-            .slice()
-            .sort((a, b) => a.date.localeCompare(b.date));
+          const series = byId.get(f.creative_id) || [];
           const vals = series.map((r) => CREATIVE_STATS.safeDiv(r.clicks, r.impressions));
           const rolling = vals.map((_, i) => {
             const start = Math.max(0, i - W + 1);
@@ -833,11 +833,11 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     return (
       <div className="tab-pane active" id="tab-creative">
         <section className="block tool-upload-entry" id="s-prep" aria-label={tr("데이터 준비", "Data preparation")}>
-          <CsvUploader toolId={C.uploaderToolId} analyticsToolId="9-6" locale={locale} />
+          {uploader}
           <ToolTemplateAction
             toolId={C.uploaderToolId}
             locale={locale}
-            reason={tr("소재 성과·속성 컬럼을 먼저 맞춘 뒤 업로드하세요", "Align creative performance and attribute columns before uploading")}
+            reason={tr("예시 8행이 들어 있습니다. 내 데이터를 넣기 전에 EXAMPLE 행을 지우세요.", "Includes 8 example rows. Remove the EXAMPLE rows before adding your data.")}
             source="creative_empty_state"
           />
         </section>
@@ -845,9 +845,8 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     );
   }
 
-  const { validation, metrics, decompose, fatigue, fatigueAlerts, fatigueRisk, health, matrix, conceptInteraction, nextTest, snapshotHash } =
+  const { metrics, decompose, fatigue, fatigueAlerts, fatigueRisk, health, matrix, conceptInteraction, nextTest, snapshotHash } =
     analysis;
-  const hasValidationIssues = validation.errors.length > 0 || validation.droppedRows > 0;
 
   // §2 소재별 지표: Concept Matrix 필터 적용 후 노출수 내림차순 상위 50
   const rowAttr = CREATIVE_CONFIG.matrix.rows;
@@ -881,7 +880,18 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     .slice()
     .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
     .slice(0, 30);
-  const alertNowN = (fatigueAlerts || []).filter((a) => a.alert).length;
+  // The status strip is mutually exclusive. Immediate alerts take precedence
+  // over concurrent CTR signals. A missing score is never a negative verdict.
+  const statusFigure = creativeStatusFigure({
+    fatigue,
+    alerts: fatigueAlerts,
+    isReviewable: item => item.qualityStatus === "reviewable",
+    insufficientLabel: tr("기간·노출 부족", "Too little history or exposure"),
+    locale,
+  });
+  const [alertNowN, fatigueOnly, noSignal, excluded] = statusFigure.data.map(item => item.count);
+  const assessed = alertNowN + fatigueOnly + noSignal;
+  const totalCreatives = assessed + excluded;
   const riskZoneRows = (fatigueRisk?.current || [])
     .filter((item) => item.isInRiskZone)
     .sort((a, b) => {
@@ -903,15 +913,27 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     result?.hitRate == null
       ? "—"
       : `${(result.hitRate * 100).toFixed(0)}% (${result.hits}/${result.eligible})`;
-  const hasFatigueEvidence = health.fatigueN > 0 || alertNowN > 0;
-  const fatigueTone = !hasFatigueEvidence ? "neutral" : alertNowN > 0 || (autoPlan && autoPlan.isUndersupplied) ? "bad" : fatiguedCount > 0 ? "neutral" : "good";
+  const hasFatigueEvidence = assessed > 0;
+  const queue = alertRows.filter(item=>Number.isFinite(item.score));
+  const alertN = fatigueAlerts.filter(item=>Number.isFinite(item.score)).length;
+  const hasAlertEvidence = alertN > 0;
+  const daysNeeded = CREATIVE_CONFIG.fatigueAlert.minDays;
+  const alertCoverage = tr(daysNeeded+"일 경고 판정 "+alertN+"/"+totalCreatives, daysNeeded+"-day alert coverage "+alertN+"/"+totalCreatives);
   const entityPluralEn = domain === "content" ? "content items" : "creatives";
-  const fatigueHeadline = !hasFatigueEvidence ? tr("교체 판단 보류 — 노출·관측 기간 근거가 부족합니다", "Replacement decision held — insufficient exposure or observation history") : alertNowN > 0
-    ? tr(`지금 교체가 필요한 ${C.entity}가 ${alertNowN}개입니다. 이번 주 계획부터 확정하세요.`, `${alertNowN} ${entityPluralEn} need replacement now. Lock this week's plan first.`)
-    : fatiguedCount > 0
-      ? tr(`피로 신호가 있는 ${C.entity}가 ${fatiguedCount}개입니다. 교체 시점을 미리 잡아 두세요.`, `${fatiguedCount} ${entityPluralEn} show fatigue signals. Plan replacements before they become urgent.`)
-      : tr(`현재 즉시 교체 경고는 없습니다. 성과 좋은 ${C.entity}의 특징을 다음 제작에 재사용하세요.`, `There are no immediate replacement alerts. Reuse what is working in the next ${domain === "content" ? "content" : "creative"} batch.`);
-  const fatiguePoints = [
+  const fatigueTone = !hasAlertEvidence ? "neutral" : alertNowN > 0 || autoPlan?.isUndersupplied ? "bad" : fatigueOnly || alertN < totalCreatives ? "neutral" : "good";
+  const coverage = tr("피로 판정 "+assessed+"/"+totalCreatives+" · "+excluded+"개는 기간·노출 부족 · "+alertCoverage,
+    "Fatigue assessed "+assessed+"/"+totalCreatives+" · "+excluded+" excluded for insufficient history or exposure · "+alertCoverage);
+  const moreData = tr("같은 소재 ID로 연속 "+daysNeeded+"일 이상, 총 노출 "+health.minImp.toLocaleString()+"회 이상인 일별 자료를 받으세요.",
+    "Export at least "+daysNeeded+" consecutive days and "+health.minImp.toLocaleString("en-US")+" total impressions for the same creative ID.");
+  const fatigueHeadline = !hasFatigueEvidence
+    ? tr(`전체 ${totalCreatives}개 교체 판단 보류 · 기간·노출 부족. ${moreData}`, `All ${totalCreatives} on hold for insufficient history or exposure. ${moreData}`)
+    : !hasAlertEvidence ? tr("교체 경고 보류. "+coverage+". "+moreData, "Replacement alerts on hold. "+coverage+". "+moreData)
+    : alertNowN > 0
+      ? tr(`즉시 교체 경고 ${alertNowN}개. ${coverage}.`, `${alertNowN} immediate replacement alert(s). ${coverage}.`)
+      : tr(`피로 신호 ${fatigueOnly}개, 판정 범위 내 즉시 교체 경고 없음. ${coverage}.`, `${fatigueOnly} fatigue signals, no immediate alerts among assessed items. ${coverage}.`);
+  const fatiguePoints = !hasAlertEvidence ? [{text:moreData}] : [
+    { text: tr(`피로 신호만 ${fatigueOnly}개 · 피로 미감지 ${noSignal}개. 7일 뒤 같은 소재의 CTR과 교체 경고를 다시 확인하세요.`,
+      `${fatigueOnly} with fatigue only, ${noSignal} without detected fatigue. Recheck CTR and alerts for the same creatives in 7 days.`) },
     autoPlan?.isUndersupplied
       ? { cls: "bad", text: tr(`현재 제작 속도(${weeklyVelocity}개/주)로는 긴급 교체 물량을 제때 처리하기 어렵습니다. 최소 ${autoPlan.recommendedWeeklyVelocity}개/주를 권장합니다.`, `At ${weeklyVelocity}/week, you cannot clear urgent replacements in time. Target at least ${autoPlan.recommendedWeeklyVelocity}/week.`) }
       : { cls: fatigueTone === "good" ? "good" : "muted", text: tr("교체 순서는 ‘지금 경고 → 위험 임박 → 피로 점수’ 기준으로 아래 일정에 정렬했습니다.", "The schedule below orders swaps by alert now, then risk soon, then fatigue score.") },
@@ -927,7 +949,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     ? fatiguedRows.find((item) => String(item.creative_id) === String(immediateDecisionTarget.creative_id)) || null
     : fatiguedRows[0] || null;
   const decisionEntityId = immediateDecisionTarget?.creative_id || fatiguedDecisionTarget?.creative_id || null;
-  const decisionEntityLabel = decisionEntityId == null ? "" : String(decisionEntityId).slice(0, 24);
+  const decisionEntityLabel = decisionEntityId == null ? "" : String(decisionEntityId);
   const decisionEntityDates = decisionEntityId == null
     ? []
     : analysis.cleanRows
@@ -938,8 +960,37 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
     ? `${decisionEntityDates[0]} ~ ${decisionEntityDates[decisionEntityDates.length - 1]}`
     : "";
   const hasDecisionTarget = Boolean(immediateDecisionTarget || fatiguedDecisionTarget);
+  const briefCount = Math.min(3, nextTest?.length || 0);
+  const reviewLabel = tr("다음 7일 재검토 기준", "Next 7-day review criteria");
+  const reason = immediateDecisionTarget
+    ? tr("즉시 교체 경고가 있는 대상 중 피로 점수가 가장 높아요.", "Highest fatigue score among immediate alerts.")
+    : tr("최고점 이후 CTR 하락률이 가장 큰 대상이에요. 피로 신호만으로 교체를 결정하지 마세요.",
+      "Largest CTR drop from peak to a later low. A fatigue signal alone does not call for replacement.");
+  function visit(problem, id) {
+    setActiveProblem(problem);
+    focusCreativeItem(id);
+  }
+  function identity(row, isTarget) {
+    return (
+      <td>
+        <code className={nav.identity}>{row.creative_id}</code>
+        {isTarget && (
+          <div className={nav.evidence}>
+            <span>{tr("관찰 기간", "Observed")} · {decisionSourcePeriod || tr("날짜 미확인", "Dates unavailable")}</span>
+            <b>{immediateDecisionTarget
+              ? tr("즉시 교체 경고", "Immediate replacement alert")
+              : tr("최고점 이후 최대 하락", "Largest drop after peak") + " " + (row.dropPct * 100).toFixed(1) + "%"}</b>
+            {briefCount > 0 && <button type="button" onClick={() => visit("production", "creative-problem-tab-production")}>
+              {tr("다음 실험 후보로", "Test candidates")} →
+            </button>}
+            <button type="button" onClick={() => focusCreativeItem("creative-review")}>{reviewLabel} ↑</button>
+          </div>
+        )}
+      </td>
+    );
+  }
   const problemChoices = [
-    { id: "swaps", icon: "↻", label: tr("교체 필요", "Needs swapping"), count: alertNowN, desc: tr("이번 주 빼야 할 소재", "Creatives to remove this week") },
+    { id: "swaps", icon: "↻", label: tr("교체 필요", "Needs swapping"), count: hasAlertEvidence ? alertNowN : "—", desc: tr("교체 신호가 있는 소재", "Creatives flagged for review") },
     { id: "production", icon: "✦", label: tr("새 소재 제작", "Next production"), count: nextTest?.length || 0, desc: tr("다음 실험 후보", "Next test candidates") },
     { id: "drivers", icon: "⌁", label: tr("성과가 바뀐 이유", "What changed performance"), count: effRows.length, desc: tr("속성별 관측 신호", "Observed attribute signals") },
     { id: "operations", icon: "◫", label: tr("운영 병목", "Operating bottleneck"), count: health?.fatiguedN || 0, desc: tr("제작 속도·수명·집행", "Velocity · lifecycle · delivery") },
@@ -950,13 +1001,8 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
       {/* 결론이 맨 위다. 도구 소개는 제목 줄이 하고, 해석 한계는 결과 끝에 둔다(product-ssot §1.1c 4단계). */}
       <ResultActionCard
         coreFigure={domain !== "content" && <ToolCoreFigure embedded
-          figure={creativeStatusFigure({
-            fatigue,
-            alerts: fatigueAlerts,
-            isReviewable: (item) => item.qualityStatus === "reviewable",
-            insufficientLabel: tr("기간·노출 부족", "Too little history or exposure"),
-            locale,
-          })}
+          figure={statusFigure}
+          statusGroups={creativeBuckets({ fatigue, alerts:fatigueAlerts, isReviewable:item=>item.qualityStatus==="reviewable" })}
           locale={locale}
           downloadName="creative_status"
         />}
@@ -965,6 +1011,16 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
         resultState={hasFatigueEvidence ? "ready" : "insufficient"}
         locale={locale}
         decisionReview={hasDecisionTarget}
+        onOpenProjects={() => rememberCreative(csvData.raw, project, locale, hasDecisionTarget, hasAlertEvidence)}
+        decisionAnchor="creative-review"
+        decisionEvidence={hasDecisionTarget && (
+          <div className={nav.evidence}>
+            <span>{reason}</span>
+            <button type="button" onClick={() => visit("swaps", "creative-evidence-row")}>
+              {tr("권고 근거와 관찰 기간 보기", "View evidence and observation period")} →
+            </button>
+          </div>
+        )}
         decisionPrefill={hasDecisionTarget ? {
           conclusion: `${fatigueHeadline} · ${decisionEntityLabel}`,
           action: !immediateDecisionTarget ? tr(`${decisionEntityLabel}의 피로 신호를 다시 확인하고 교체 시점을 정한다`, `Recheck fatigue signals for ${decisionEntityLabel} and decide when to replace it`) : domain === "content"
@@ -983,9 +1039,9 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
         headline={fatigueHeadline}
         points={fatiguePoints}
         stats={[
-          { label: tr("즉시 교체", "Replace now"), emphasis: alertNowN > 0 ? "primary" : undefined, value: `${alertNowN}${tr("개", "")}` },
-          { label: tr("피로 신호", "Fatigue signals"), emphasis: alertNowN === 0 && fatiguedCount > 0 ? "primary" : undefined, value: `${fatiguedCount}${tr("개", "")}` },
-          { label: tr("권장 제작 속도", "Recommended production"), value: autoPlan ? `${autoPlan.recommendedWeeklyVelocity}${tr("개/주", "/wk")}` : "—" },
+          { label: tr("즉시 교체", "Replace now"), emphasis: alertNowN > 0 ? "primary" : undefined, value: hasAlertEvidence ? `${alertNowN}${tr("개", "")}` : tr("보류", "On hold") },
+          { label: alertNowN ? tr("피로 신호만", "Fatigue only") : tr("피로 신호", "Fatigue signals"), emphasis: alertNowN === 0 && fatigueOnly > 0 ? "primary" : undefined, value: hasFatigueEvidence ? `${fatigueOnly}${tr("개", "")}` : "—" },
+          { label: tr("경고 대응 제작량", "Production for alerts"), value: autoPlan ? `${autoPlan.recommendedWeeklyVelocity}${tr("개/주", "/wk")}` : "—", detail: hasAlertEvidence ? tr("판정 범위 기준", "Assessed items only") : tr("판단 보류", "On hold") },
         ]}
         workbookExport={() => ({
           calculationMode: "hybrid_engine_output",
@@ -1015,10 +1071,10 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
           }, {
             name: "CREATIVE_FATIGUE",
             title: tr("피로도 엔진 출력", "Fatigue engine output"),
-            note: tr("추세·위험 프로파일은 브라우저 엔진 출력이며 점수 구성요소를 함께 보존", "Trend and risk profiles are browser-engine outputs with their score components preserved"),
+            note: tr("점수와 경고가 비어 있으면 기간·노출 부족으로 판단을 보류한 소재입니다.", "Blank scores and alerts indicate insufficient history or exposure."),
             rows: [
               ["creative_id", "days", "fatigue_score_engine", "alert_engine", "ctr_trend_per_day_engine", "impression_trend_per_day_engine", "cpm_trend_per_day_engine", "eta_days_engine"],
-              ...(fatigueAlerts || []).map((row) => [row.creative_id, row.days || 0, row.score ?? "", row.alert ? 1 : 0, row.ctrTrendPctPerDay ?? "", row.impressionTrendPctPerDay ?? "", row.cpmTrendPctPerDay ?? "", row.etaDays ?? ""]),
+              ...(fatigueAlerts || []).map((row) => [row.creative_id, row.days || 0, row.score ?? "", row.score == null ? "" : Number(row.alert), row.ctrTrendPctPerDay ?? "", row.impressionTrendPctPerDay ?? "", row.cpmTrendPctPerDay ?? "", row.etaDays ?? ""]),
             ],
           }],
           method: {
@@ -1028,21 +1084,12 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
             limitations: [tr("피로 추세·속성 분해는 워크북에서 다시 적합되지 않으며 관측 우선순위이지 인과 판정이 아닙니다.", "Fatigue trends and attribute decomposition are not refit in the workbook; they are observational priorities, not causal verdicts.")],
           },
         })}
-        analysisDetails={(
-          <AnalysisDetails
-            locale={locale}
-            statusLabel={tr("관측 신호", "Observed signal")}
-            statusTone={fatigueTone === "bad" ? "warning" : "neutral"}
-            metric={tr("소재 피로·운영 신호", "Creative fatigue and operations signal")}
-            unit="creative-level"
-            meaning={tr("소재별 관측 성과를 이용한 운영 우선순위이며 인과효과가 아닙니다.", "An operational priority from observed creative performance; not a causal effect.")}
-            sampleSize={{ value: metrics.length, label: tr("소재 수", "Creative count") }}
-            method="creative-fatigue-and-attribute-analysis"
-            version={CREATIVE_CONFIG.version}
-            metricDefinition={tr("소재별 성과·피로·속성 신호를 결합한 운영 판정", "Operational verdict combining creative performance, fatigue, and attribute signals")}
-            warnings={[tr("희소 소재·짧은 집행 기간·공선 속성은 판정 신뢰도를 낮춥니다.", "Sparse creatives, short flighting, and collinear attributes reduce confidence.")]}
-          />
-        )}
+        analysisBasis={false}
+        issues={[
+          tr("모형 한계 · 희소 소재·짧은 집행 기간·공선 속성은 판정 신뢰도를 낮춥니다.", "Model limits · Sparse creatives, short flighting and collinear attributes reduce confidence."),
+          ...analysisBasisIssues({ canonicalData: csvData.canonicalData, mapping: csvData.mapping, toolId: "9-6", locale })
+            .map(line => tr("입력값 점검 · ", "Input check · ") + line),
+        ]}
       />
 
       <section className="creative-control-room" aria-label={tr("소재 운영 실행 패널", "Creative operations action panel")}>
@@ -1050,7 +1097,8 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
           <div>
             <h2>{tr("지금 해결할 문제", "Choose the problem to solve")}</h2>
           </div>
-          <p>{tr("한 가지 문제를 고르면 필요한 실행 정보만 먼저 보여줍니다.", "Choose one problem to see only the action information you need first.")}</p>
+          <p>{tr("피로 신호는 CTR 하락을, 즉시 교체는 경고 기준을 충족한 대상을 뜻해요.",
+            "Fatigue flags a CTR decline. Replace now counts only items meeting the alert rule.")}</p>
         </div>
         <div className="creative-control-room__choices" role="tablist" aria-label={tr("소재 운영 문제", "Creative operations problem") }>
           {problemChoices.map((item) => (
@@ -1083,16 +1131,33 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
           {activeProblem === "swaps" && (
             <>
               <div className="creative-control-room__panel-title">
-                <div><span>{tr("01 · 이번 주 교체 큐", "01 · This week's swap queue")}</span><h3>{alertNowN ? tr(`오늘 교체 ${alertNowN}개부터 확정하세요`, `Lock ${alertNowN} immediate swap(s) first`) : tr("즉시 교체 경고는 없습니다", "No immediate swap alert")}</h3></div>
+                <div><span>{tr("01 · 이번 주 교체 큐", "01 · This week's swap queue")}</span><h3>{!hasAlertEvidence ? tr("교체 판단 보류", "Replacement on hold") : alertNowN ? tr(`오늘 교체 ${alertNowN}개부터 확정하세요`, `Lock ${alertNowN} immediate swap(s) first`) : tr("판정 범위에서 즉시 교체 경고 없음", "No immediate alerts among assessed creatives")}</h3></div>
                 {autoPlan && <strong className={autoPlan.isUndersupplied ? "is-danger" : ""}>{tr(`제작 필요 ${autoPlan.recommendedWeeklyVelocity}개/주`, `Need ${autoPlan.recommendedWeeklyVelocity}/wk`)}</strong>}
               </div>
-              {alertRows.length ? <ol className="creative-control-room__queue">{alertRows.slice(0, 5).map((item, index) => <li key={item.creative_id}><b>#{index + 1}</b><code>{String(item.creative_id).slice(0, 24)}</code><span>{item.alert ? tr("오늘 교체", "Swap now") : item.etaDays != null ? tr(`${item.etaDays}일 내 점검`, `Review in ${item.etaDays}d`) : tr("추세 관찰", "Monitor trend")}</span><small>{tr(`CTR ${fmtPctDay(item.ctrTrendPctPerDay, locale)} · 피로 ${item.score == null ? "—" : (item.score * 100).toFixed(0) + "%"}`, `CTR ${fmtPctDay(item.ctrTrendPctPerDay, locale)} · fatigue ${item.score == null ? "—" : (item.score * 100).toFixed(0) + "%"}`)}</small></li>)}</ol> : <p className="creative-control-room__empty">{tr("교체 큐가 비어 있습니다. 성과 좋은 소재의 변형 제작을 준비하세요.", "Swap queue is empty. Prepare variants of winning creatives.")}</p>}
+              {queue.length > 0 && <p className="muted">
+                {tr(`CTR·노출·CPM 추세를 합친 피로 점수 순이에요. 점수가 ${CREATIVE_CONFIG.fatigueAlert.alertScore * 100}% 이상이면 즉시 교체 경고가 떠요.`,
+                  `Ranked by a fatigue score combining CTR, impression and CPM trends. Scores of ${CREATIVE_CONFIG.fatigueAlert.alertScore * 100}% or higher trigger an immediate alert.`)}
+              </p>}
+              {!hasAlertEvidence ? <p>{moreData}</p> : queue.length ? <ol className="creative-control-room__queue">{queue.slice(0, 5).map((item, index) => <li key={item.creative_id}><b>#{index + 1}</b><code className={nav.identity}>{item.creative_id}</code><span>{item.alert ? tr("오늘 교체", "Swap now") : item.etaDays != null ? tr(`${item.etaDays}일 내 점검`, `Review in ${item.etaDays}d`) : tr("추세 관찰", "Monitor trend")}</span><small>{tr(`CTR ${fmtPctDay(item.ctrTrendPctPerDay, locale)} · 피로 ${item.score == null ? "—" : (item.score * 100).toFixed(0) + "%"}`, `CTR ${fmtPctDay(item.ctrTrendPctPerDay, locale)} · fatigue ${item.score == null ? "—" : (item.score * 100).toFixed(0) + "%"}`)}</small></li>)}</ol> : <p className="creative-control-room__empty">{tr("교체 큐가 비어 있습니다. 성과 좋은 소재의 변형 제작을 준비하세요.", "Swap queue is empty. Prepare variants of winning creatives.")}</p>}
             </>
           )}
           {activeProblem === "production" && (
             <>
-              <div className="creative-control-room__panel-title"><div><span>{tr("02 · 다음 제작 브리프", "02 · Next production briefs")}</span><h3>{tr("한 번에 한 변수만 바꾸세요", "Change one variable at a time")}</h3></div><strong>{tr(`${nextTest?.length || 0}개 후보`, `${nextTest?.length || 0} candidates`)}</strong></div>
-              {nextTest?.length ? <div className="creative-control-room__briefs">{nextTest.slice(0, 3).map((item, index) => <article key={`${item.type}-${index}`}><span>{NEXT_TEST_ICON[item.type]} {(NEXT_TEST_LABEL[locale] || NEXT_TEST_LABEL.ko)[item.type]}</span><h4>{item.cell}</h4><p>{item.rationale}</p><small>{tr("성공 판단 표본", "Sample to judge")}: {item.sampleSize ? item.sampleSize.toLocaleString() : "—"}</small></article>)}</div> : <p className="creative-control-room__empty">{tr("제작 추천을 만들기엔 속성 조합 데이터가 부족합니다. hook_type·format 매핑을 확인하세요.", "Attribute-combination data is insufficient. Check hook_type and format mapping.")}</p>}
+              <div className="creative-control-room__panel-title">
+                <div><span>{tr("02 · 다음 제작 브리프", "02 · Next production briefs")}</span>
+                  <h3>{tr("한 번에 한 변수만 바꾸세요", "Change one variable at a time")}</h3>
+                </div>
+                {!!briefCount && <strong>{tr(`후보 ${nextTest.length}개 중 ${briefCount}개`, `${briefCount} of ${nextTest.length} candidates`)}</strong>}
+              </div>
+              {!!briefCount && (
+                <div className={nav.links}>
+                  <button id="creative-show-tests" type="button" onClick={() => focusCreativeItem("creative-test-list")}>
+                    {tr("전체 후보와 검증 조건 보기", "View all candidates and conditions")} ↓
+                  </button>
+                  {hasDecisionTarget && <button type="button" onClick={() => focusCreativeItem("creative-review")}>{reviewLabel} ↑</button>}
+                </div>
+              )}
+              {nextTest?.length ? <div className="creative-control-room__briefs">{nextTest.slice(0, briefCount).map((item, index) => <article key={`${item.type}-${index}`}><span>{NEXT_TEST_ICON[item.type]} {(NEXT_TEST_LABEL[locale] || NEXT_TEST_LABEL.ko)[item.type]}</span><h4>{item.cell}</h4><p>{item.rationale}</p><small>{tr("성공 판단 표본", "Sample to judge")}: {item.sampleSize ? item.sampleSize.toLocaleString() : "—"}</small></article>)}</div> : <p className="creative-control-room__empty">{tr("제작 추천을 만들기엔 속성 조합 데이터가 부족합니다. hook_type·format 매핑을 확인하세요.", "Attribute-combination data is insufficient. Check hook_type and format mapping.")}</p>}
             </>
           )}
           {activeProblem === "drivers" && (
@@ -1125,39 +1190,14 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
             reason={tr("현재 매핑을 원본 팀과 공유할 템플릿", "Template to share the expected mapping with your source team")}
             source="creative_mapping_panel"
           />
-          <CsvUploader toolId={C.uploaderToolId} analyticsToolId="9-6" locale={locale} />
+          {uploader}
         </div>
       </section>
 
       <section className="block" id="s-validation">
         <h2 className="section-title">{tr("판단할 만큼 데이터가 충분한가?", "Is there enough data to decide?")}</h2>
-        {hasValidationIssues ? (
-          <div className="callout warning">
-            <div className="ico">!</div>
-            <div className="body">
-              <strong>{tr(`${validation.droppedRows}개 row 제외 / ${validation.errors.length}개 이슈`, `${validation.droppedRows} row(s) excluded / ${validation.errors.length} issue(s)`)}</strong>
-              {validation.errors.length > 0 && (
-                <section data-information-section="" style={{ marginTop: "6px" }}>
-                  <header data-information-heading="" style={{ fontSize: "var(--fs-xs)" }}>{tr("상세", "Details")}</header>
-                  <ul style={{ margin: "6px 0 0 18px", fontSize: "var(--fs-xs)", color: "var(--text-muted)" }}>
-                    {validation.errors.slice(0, 20).map((e, i) => (
-                      <li key={i}>{e}</li>
-                    ))}
-                    {validation.errors.length > 20 && <li>... +{validation.errors.length - 20}{tr("개", " more")}</li>}
-                  </ul>
-                </section>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="callout ok">
-            <div className="ico">✓</div>
-            <div className="body">
-              <strong>{tr("모든 row 통과", "All rows passed")}</strong>
-              <p>{tr("음수·grain 위반 없음.", "No negative values or grain violations.")}</p>
-            </div>
-          </div>
-        )}
+        <p>{tr("날짜·소재·채널별 중복과 일별 공백, 필수 수치를 확인했습니다. 매체가 다른 행은 같은 소재의 하루 실적으로 합산합니다.",
+          "Checked required values, duplicate keys and gaps. Separate channels for the same creative are combined by date.")}</p>
       </section>
 
       {health && (
@@ -1412,16 +1452,16 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
                 <th>{tr("Peak 일자", "Peak date")}</th>
                 <th>{tr("Peak 지표", "Peak value")}</th>
                 <th>{tr("현재 지표", "Current value")}</th>
-                <th>{tr("하락률", "Drop rate")}</th>
-                <th>{tr("수명(일)", "Lifespan (days)")}</th>
+                <th>{tr("최고점 이후 최대 하락", "Largest drop after peak")}</th>
+                <th>{tr("관측일", "Observed days")}</th>
               </tr>
             </thead>
             <tbody>
               {fatiguedRows.length ? (
                 fatiguedRows.map((f, i) => (
-                  <tr key={i}>
+                  <tr key={i} {...(!immediateDecisionTarget && f === fatiguedDecisionTarget ? { id: "creative-evidence-row", tabIndex: -1, className: nav.selected } : {})}>
                     <td><span className="chip" style={{ fontSize: "var(--fs-xs)", padding: "2px 8px", color: "var(--danger)" }}><span className="dot" style={{ background: "var(--danger)" }}></span>{C.fatiguedBadge}</span></td>
-                    <td><code className="inline" style={{ fontSize: "var(--fs-xs)" }}>{String(f.creative_id).slice(0, 24)}</code></td>
+                    {identity(f, !immediateDecisionTarget && f === fatiguedDecisionTarget)}
                     <td className="tnum" style={{ fontSize: "var(--fs-xs)" }}>{f.peakDate || ""}</td>
                     <td className="tnum">{fmtPct(f.peakValue)}</td>
                     <td className="tnum">{fmtPct(f.currentValue)}</td>
@@ -1440,7 +1480,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
       <section className="block" id="s-fatigue-alert" hidden={activeProblem !== "swaps"}>
         <h2 className="section-title">{C.fatigueAlertTitle}</h2>
         <p className="muted" style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>
-          {C.fatigueAlertDesc((fatigueAlerts || []).length, alertNowN)}
+          {alertCoverage} · {hasAlertEvidence ? C.fatigueAlertDesc(alertN, alertNowN) : moreData}
         </p>
         <div className="table-wrap">
           <table className="data" style={{ fontSize: "var(--fs-xs)" }}>
@@ -1448,7 +1488,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
               <tr>
                 <th>{tr("상태", "Status")}</th>
                 <th>{C.colCreativeId}</th>
-                <th>{tr("수명(일)", "Lifespan (days)")}</th>
+                <th>{tr("관측일", "Observed days")}</th>
                 <th>Fatigue Score</th>
                 <th>{tr("최근 CTR 추세", "Recent CTR trend")}</th>
                 <th>{tr("최근 노출량 추세", "Recent impression trend")}</th>
@@ -1468,9 +1508,9 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
                           ? "var(--warning)"
                           : "var(--success)";
                   return (
-                    <tr key={i}>
-                      <td>{a.alert ? <span className="chip" style={{ fontSize: "var(--fs-xs)", padding: "2px 8px", color: "var(--danger)" }}><span className="dot" style={{ background: "var(--danger)" }}></span>{tr("경고", "Alert")}</span> : <span style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>—</span>}</td>
-                      <td><code className="inline" style={{ fontSize: "var(--fs-xs)" }}>{String(a.creative_id).slice(0, 24)}</code></td>
+                    <tr key={i} {...(a === immediateDecisionTarget ? { id: "creative-evidence-row", tabIndex: -1, className: nav.selected } : {})}>
+                      <td>{a.score == null ? tr("보류", "On hold") : a.alert ? <span className="chip" style={{ fontSize: "var(--fs-xs)", padding: "2px 8px", color: "var(--danger)" }}><span className="dot" style={{ background: "var(--danger)" }}></span>{tr("경고", "Alert")}</span> : <span style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>—</span>}</td>
+                      {identity(a, a === immediateDecisionTarget)}
                       <td className="tnum">{a.days}{tr("일", "d")}</td>
                       <td className="tnum"><strong style={{ color: scoreColor }}>{a.score == null ? "—" : (a.score * 100).toFixed(0) + "%"}</strong></td>
                       <td className="tnum" style={{ color: (a.ctrTrendPctPerDay || 0) < 0 ? "var(--danger)" : "var(--text-muted)" }}>{fmtPctDay(a.ctrTrendPctPerDay, locale)}</td>
@@ -1698,7 +1738,7 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
             );
           })()
         ) : (
-          <p className="muted" style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>{C.plannerEmpty}</p>
+          <p className="muted" style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)" }}>{hasAlertEvidence ? C.plannerEmpty : moreData}</p>
         )}
       </section>
 
@@ -1811,13 +1851,19 @@ export default function CreativeAnalyzer({ domain = "performance", locale = "ko"
       </RecipeBlock>
 
       <section className="block" id="s-next" hidden={activeProblem !== "production"}>
-        <h2 className="section-title">{tr("다음 테스트에서 무엇을 확인할까?", "What should the next test check?")}</h2>
+        <h2 className={`section-title ${nav.testHeading}`} id="creative-test-list" tabIndex={-1}>{tr("다음 테스트에서 무엇을 확인할까?", "What should the next test check?")}</h2>
+        {!!briefCount && <div className={nav.links}>
+          <button type="button" onClick={() => focusCreativeItem("creative-show-tests")}>
+            ↑ {tr("제작 브리프로 돌아가기", "Back to production briefs")}
+          </button>
+          {hasDecisionTarget && <button type="button" onClick={() => focusCreativeItem("creative-review")}>{reviewLabel} ↑</button>}
+        </div>}
         {nextTest && nextTest.length ? (
           <>
             <p className="muted" style={{ color: "var(--text-muted)", fontSize: "var(--fs-xs)", marginTop: "6px", lineHeight: 1.5 }}>
               {tr(
-                `지금까지의 분석을 바탕으로 다음에 무엇을 테스트하면 좋을지 제안합니다. 아직 집행한 적 없는 조합(탐색), 가능성이 보이지만 확증이 더 필요한 조합(최적화), 통계적으로 효과가 뚜렷하게 나빠서 배제를 권장하는 속성(❌ 제거)을 자동으로 골라줍니다. (한 번에 최대 ${CREATIVE_CONFIG.test.batchSize}개)`,
-                `Based on the analysis so far, we suggest what to test next: combinations never run before (explore), promising combinations that need more confirmation (exploit), and attributes with a clearly negative statistical effect that should be excluded (❌ kill). (up to ${CREATIVE_CONFIG.test.batchSize} at a time)`,
+                "새 조합을 시도하거나 기존 속성을 바꿔 볼 후보예요. 근거와 필요 표본을 확인하고 한 가지씩 검증하세요.",
+                "These are hypotheses. Check the rationale and sample size, then test one change at a time.",
               )}
             </p>
             <div className="table-wrap">

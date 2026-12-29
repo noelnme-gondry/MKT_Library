@@ -1,11 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { productAnalysisType, productElapsedBucket, productEventKey, sanitizeProductEventParams, trackProductEvent, trackProductEventOnce } from "./analytics";
+import { analysisResultEventKey, productAnalysisType, productElapsedBucket, productEventKey, sanitizeProductEventParams, trackProductEvent, trackProductEventOnce } from "./analytics";
 
 afterEach(() => {
   delete globalThis.window;
 });
 
 describe("privacy-safe product analytics", () => {
+  it("separates same-name imports but dedupes a mounted file across consumers and remounts", () => {
+    const key = (input, type = "creative") => analysisResultEventKey("9-6", type, "private-file.csv|8|private-header", "", "ko", input);
+    const file = { raw: [{ id: "private-id" }], fileModifiedAt: 123, importSource: "csv" };
+    const first = key(file);
+    expect(key({ ...file })).toBe(first);
+    expect(key({ ...file, raw: [...file.raw] })).not.toBe(first);
+    expect(key({ ...file, importSource: "demo" })).not.toBe(first);
+    expect(key(file, "additional_model")).not.toBe(first);
+    expect(first).not.toContain("private");
+    const sample = { raw: [{}], importSource: "demo" };
+    expect(key(sample)).toBe(key({ ...sample, raw: [{}] }));
+    expect(key(file)).toBe(first);
+  });
+
   it("keeps aggregate batch/history counts and only known tool identifiers", () => {
     expect(sanitizeProductEventParams({ count: 2, tool_ids: "5-2,5-3" })).toEqual({ count: 2, tool_ids: "5-2,5-3" });
     expect(sanitizeProductEventParams({ count: "client name", tool_ids: "private.csv" })).toEqual({});

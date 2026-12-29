@@ -24,6 +24,8 @@ export const FOLLOWUP_INPUTS = {
   '5-18-mmm': { ...response, mmmResultModel: choice('결과 모델', 'Result model', ['bayesian', 'webr']), decompGrouped: bool('기여 묶음', 'Grouped contribution'), includeBaseDemandInShare: bool('기본 수요 포함', 'Include baseline'), weeklyPerformanceView: choice('주별 성과 보기', 'Weekly performance view', ['individual', 'grouped']), spendTimelineKind: choice('지출 추이', 'Spend timeline', ['brand', 'perf']), contributionViewStart: local('시작일', 'Start date'), contributionViewEnd: local('종료일', 'End date'), bayesianResponseChannel: local('반응곡선 채널', 'Response channel'), selectedCollinearPairKey: local('공선 채널 쌍', 'Collinear pair') },
   '5-18-forecast': { ...response, ...forecast },
   '5-4': {
+    participantCostA: local('A 참여자 1명당 비용', 'A cost per participant'),
+    participantCostB: local('B 참여자 1명당 비용', 'B cost per participant'),
     activeTab: choice('실험 화면', 'Experiment view', ['design', 'readout']),
     testType: choice('성과 유형', 'Outcome type', ['binary', 'continuous']), mode: choice('설계 방식', 'Design mode', ['plan', 'analyze', 'threshold']),
     planBaseline: local('기준 전환율', 'Baseline conversion'), planMean: local('기준 평균', 'Baseline mean'), planSigma: local('표준편차', 'Standard deviation'),

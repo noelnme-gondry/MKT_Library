@@ -1,6 +1,6 @@
 "use client";
 import React, { useRef, useState } from "react";
-import ModalDialog from "@/components/ds/ModalDialog";
+import ModalDialog, { ModalTitle } from "@/components/ds/ModalDialog";
 
 /**
  * 결과가 나온 뒤의 분석 조건 — 맥락 한 줄 + `조건 바꾸기` 창(product-ssot §1.1c 결정 4).
@@ -40,9 +40,9 @@ export default function ReportContext({ parts = [], locale = "ko", dialogTitle, 
       {actions}
       {children && <button type="button" className="btn secondary report-context__edit" ref={trigger} onClick={() => setOpen(true)}>{T.change}</button>}
       {children && (
-        <ModalDialog open={open} onClose={() => setOpen(false)} returnFocusRef={trigger} ariaLabel={title} overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel report-context-dialog">
+        <ModalDialog open={open} onClose={() => setOpen(false)} returnFocusRef={trigger} hasVisibleTitle overlayClassName="tutorial-overlay" panelClassName="tool-reference-panel report-context-dialog">
           <header className="tool-reference-panel__head">
-            <h2>{title}</h2>
+            <ModalTitle>{title}</ModalTitle>
             <button type="button" className="btn ghost" onClick={() => setOpen(false)}>{T.close}</button>
           </header>
           <p className="report-context-dialog__hint">{T.hint}</p>

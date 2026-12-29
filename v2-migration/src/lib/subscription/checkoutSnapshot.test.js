@@ -13,6 +13,22 @@ describe("local payment checkpoint lifecycle", () => {
     useAppStore.getState().setCsvData({ raw: [{ cost: "123" }], headers: ["cost"], mapping: { cost: "cost" }, fileName: "private.csv" });
   });
   afterEach(() => vi.unstubAllGlobals());
+  it("returns just the guided report after checkout without copying old uploads, CRM or changing access", async () => {
+    useAppStore.setState({csvGroups:useAppStore.getInitialState().csvGroups,entitlement:null});
+    const brief = { parsed:{headers:["Spend"],records:[["45"]]}, mapping:{cost:"Spend"}, basename:"report.csv",
+      exploration:{page:"brief",note:"private draft",id:"selected"}, extras:{crm:{rows:["name"]}}, before:{basename:"old.csv"} };
+    const restored = vi.fn();
+    expect(await saveCheckoutSnapshot(100,brief)).toBe(true);
+    expect(sessionStorage.getItem("gop:checkout-snapshot")).not.toContain("private");
+    expect(await restoreCheckoutSnapshot(200,restored)).toBe(true);
+    expect(restored).toHaveBeenCalledWith({parsed:brief.parsed, mapping:brief.mapping,basename:"report.csv",exploration:brief.exploration,extras:{}});
+    expect(useAppStore.getState().entitlement).toBeNull();
+    expect(await restoreCheckoutSnapshot(250,restored)).toBe(false);
+    expect(restored).toHaveBeenCalledTimes(1);
+    await saveCheckoutSnapshot(300,brief);
+    expect(await restoreCheckoutSnapshot(86400301,restored)).toBe(false);
+    expect(restored).toHaveBeenCalledTimes(1);
+  });
   it("restores data through a redirect without changing long-term storage consent or Pro", async () => {
     expect(await saveCheckoutSnapshot(100)).toBe(true);
     const key = sessionStorage.getItem("gop:checkout-snapshot");
